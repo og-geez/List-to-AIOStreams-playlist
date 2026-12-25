@@ -17,7 +17,8 @@ server. That is one setup so far, so please report problems.
    - **MDBList:** paste the list link and your free MDBList API key, then
      **Load list**.
    - **IMDb:** open your list, choose **Export**, and pick the CSV.
-3. Check the preview.
+3. Check the preview. You can search it, show only flagged rows, tick or untick
+   what is shown, and edit which seasons and episodes a show adds.
 4. Enter your server address and Jellyfin API key, then **Connect**.
 5. **Check against server** (reads only), then **Create or update playlist**.
 
@@ -43,7 +44,8 @@ Write it in the list item's description on IMDb.
 | Note | Adds |
 | --- | --- |
 | `Season 2` | all of season 2 |
-| `Seasons 1-3` | seasons 1, 2 and 3 |
+| `Seasons 1-3` or `Seasons 1 to 3` | seasons 1, 2 and 3 |
+| `Seasons 1, 2 and 4` | those seasons |
 | `Season 1 Ep. 1-7` | episodes 1 to 7 |
 | `Season 1 Ep. 2, 4, 6-8` | those episodes |
 | `Season 1 Ep. 17-22 Season 2 Ep. 1-2` | both, in that order |
@@ -54,7 +56,13 @@ where you can correct the selection.
 
 ## Limits
 
-- A playlist holds 1,000 items, and each item appears once.
+- A playlist holds 1,000 items, so a longer list is saved as several, named
+  `Name (part 1)`, `Name (part 2)` and so on. Running it again updates them by
+  name, even if the list has since shrunk. Parts that are no longer needed are
+  reported, not deleted.
+- Each item appears once.
+- **Restore previous contents** puts back what an update replaced, until you
+  reload the page. It does not delete playlists the tool created.
 - Single TV episodes in an **IMDb** list are not supported (MDBList ones are).
 - It relies on the AIOStreams item ID format, which is internal and could change.
 

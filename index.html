@@ -16,7 +16,7 @@ p{margin:6px 0}
 .dim{color:var(--dim);font-size:13px}
 section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:14px 0}
 label{display:block;font-size:13px;color:var(--dim);margin:8px 0 3px}
-input[type=text],input[type=password],select{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+input[type=text],input[type=search],input[type=password],select{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
 button{padding:8px 14px;border:1px solid var(--acc);border-radius:6px;background:var(--acc);color:#fff;font:inherit;cursor:pointer;margin:10px 8px 0 0}
 button.alt{background:transparent;color:var(--acc)}
 button:disabled{opacity:.45;cursor:default}
@@ -32,12 +32,17 @@ td input[type=text]{min-width:110px;padding:4px 6px}
 pre{white-space:pre-wrap;word-break:break-all;font:12px/1.4 ui-monospace,monospace;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;max-height:320px;overflow:auto}
 summary{cursor:pointer;font-weight:600}
 .row{display:flex;gap:10px;flex-wrap:wrap}.row>div{flex:1;min-width:200px}
+.tools{display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.tools input[type=search]{flex:1;min-width:180px;width:auto}
+.tools label,.tools button{margin:0}
+progress{width:100%;margin-top:12px;accent-color:var(--acc)}
 [hidden]{display:none!important}
 @media (max-width:600px){
 #rowTable thead{display:none}
 #rowTable tr{display:grid;grid-template-columns:28px 36px 1fr;border-bottom:1px solid var(--line)}
 #rowTable td{border:0;padding:4px 6px}
 #rowTable td:nth-child(n+4){grid-column:3}
+#rowTable td:empty{display:none}
 }
 </style>
 </head>
@@ -78,7 +83,13 @@ summary{cursor:pointer;font-weight:600}
 <h2>2. Check what will be added</h2>
 <p id="summary"></p>
 <p class="dim">Selection is editable: <code>all</code>, <code>2</code>, <code>1:1-7 2:3</code>. Untick a row to leave it out.</p>
-<label><input type="checkbox" id="onlyFlagged"> Show only rows with a warning</label>
+<div class="tools">
+<input type="search" id="find" placeholder="Search titles and notes" aria-label="Search titles and notes" autocomplete="off">
+<label><input type="checkbox" id="onlyFlagged"> Only rows with a warning or problem</label>
+<button id="allOn" class="alt">Tick shown</button>
+<button id="allOff" class="alt">Untick shown</button>
+</div>
+<p id="noneShown" class="dim" hidden>No rows match.</p>
 <div class="scroll"><table id="rowTable">
 <thead><tr><th></th><th>#</th><th>Title</th><th>Note or details</th><th>Selection</th></tr></thead>
 <tbody id="rows"></tbody>
@@ -103,11 +114,12 @@ summary{cursor:pointer;font-weight:600}
 
 <section>
 <h2>4. Build</h2>
-<p class="dim">"Check" only reads from your server. Nothing changes until you press "Create or update".</p>
+<p class="dim">"Check" only reads from your server. Nothing changes until you press "Create or update". Lists over 1,000 items are split into several playlists.</p>
 <button id="check" class="alt" disabled>Check against server</button>
 <button id="build" disabled>Create or update playlist</button>
 <button id="restore" class="alt" hidden>Restore previous contents</button>
 <button id="stop" class="alt" hidden>Stop</button>
+<progress id="bar" aria-label="Progress" hidden></progress>
 <div id="status" role="status"></div>
 </section>
 
@@ -128,13 +140,13 @@ summary{cursor:pointer;font-weight:600}
 
 <script>
 'use strict';
-const VERSION = '0.2.1';
+const VERSION = '0.3.0';
 const PREVIEW = !['http:', 'https:', 'file:'].includes(location.protocol);
 const PREVIEW_HELP = 'This is a preview inside an app, which blocks connections. Save the file and open it in a browser such as Safari or Chrome.';
-const LIMIT = 1000, CHUNK = 40, GAP_MS = 130, MDB_MAX = 10000;
+const LIMIT = 1000, CHUNK = 40, GAP_MS = 130, MDB_MAX = 10000, CACHE_MS = 10 * 60 * 1000;
 const MDB_API = 'https://api.mdblist.com';
 const $ = id => document.getElementById(id);
-const S = {rows: [], conn: null, previous: null, busy: false, stop: false, secrets: [], mdbSecrets: [], source: 'none', log: []};
+const S = {rows: [], conn: null, previous: null, busy: false, stop: false, secrets: [], mdbSecrets: [], source: 'none', log: [], playlists: [], cache: new Map()};
 
 /* ---------- debug log ---------- */
 function scrub(text) {
@@ -177,39 +189,52 @@ function parseCSV(text) {
 }
 
 const NUM = '\\d{1,3}(?!\\d)';
-const RANGE = `${NUM}(?:\\s*[-\u2013\u2014]\\s*${NUM})?`;
+const TO = '\\s*(?:[-\u2013\u2014]|\\b(?:to|through|thru)\\b)\\s*';
+const RANGE = `${NUM}(?:${TO}${NUM})?`;
+const MORE = '\\s*(?:,\\s*and\\b|,|&|\\band\\b)\\s*';
+const LIST = `${RANGE}(?:${MORE}${RANGE})*`;
+/* 1: list after "Seasons", 2: list after "Season" (no bare commas), 3: episode list */
 const MENTION = new RegExp(
-  `\\bSeasons?\\s*(${RANGE})(?:\\s*[,:]?\\s*\\b(?:Episodes?|Eps?)\\b\\.?\\s*(${RANGE}(?:\\s*(?:,|&)\\s*${RANGE})*))?`, 'gi');
+  `\\bSeason(?:s\\s*(${LIST})|\\s*(${RANGE}(?:\\s*(?:&|\\band\\b)\\s*${RANGE})*))` +
+  `(?:\\s*[,:]?\\s*\\b(?:Episodes?|Eps?)\\b\\.?\\s*(${LIST}))?`, 'gi');
+const LEFTOVER = /^\s*(?:,\s*and\b|,|&|\+|and\b|or\b)\s*\d{1,3}(?!\d)/i;
 const JOINERS = /^(and|then|only|plus|through|to|or|also)\b/;
 
-function span(text) {
-  const [a, b] = text.split(/[-\u2013\u2014]/).map(Number);
-  return [a, b === undefined ? a : b];
-}
+const span = text => { const [a, b = a] = text.match(/\d+/g).map(Number); return [a, b]; };
+const pieces = text => text.split(new RegExp(MORE, 'i'));
 function readNote(note) {
   const flags = [];
   const found = [...note.matchAll(MENTION)].map(m => {
-    const after = note.slice(m.index + m[0].length).replace(/^\s+/, '');
-    const midSentence = !m[2] && /^\p{Ll}/u.test(after) && !JOINERS.test(after);
-    return {m, midSentence};
+    const end = m.index + m[0].length;
+    const after = note.slice(end).replace(/^\s+/, '');
+    const midSentence = !m[3] && /^\p{Ll}/u.test(after) && !JOINERS.test(after);
+    return {m, end, midSentence};
   });
   const parts = [];
-  for (const {m, midSentence} of found) {
+  for (const {m, end, midSentence} of found) {
     if (midSentence) {
       const skip = found.some(f => !f.midSentence);
       flags.push(`"${m[0]}" looks like part of a sentence, so it was ${skip ? 'ignored' : 'used anyway'}`);
       if (skip) continue;
     }
-    const [s1, s2] = span(m[1]);
-    if (s2 < s1) { flags.push(`Could not read "${m[0]}"`); continue; }
-    if (!m[2]) { for (let s = s1; s <= s2; s++) parts.push(String(s)); continue; }
-    if (s2 !== s1) flags.push(`"${m[0]}": episodes applied to season ${s1} only`);
-    for (const piece of m[2].split(/[,&]/)) {
+    if (LEFTOVER.test(note.slice(end))) flags.push(`The numbers right after "${m[0]}" were not read`);
+    const seasons = pieces(m[1] || m[2]).map(span);
+    if (seasons.some(([a, b]) => b < a)) { flags.push(`Could not read "${m[0]}"`); continue; }
+    const numbers = seasons.flatMap(([a, b]) => Array.from({length: b - a + 1}, (_, i) => a + i));
+    if (!m[3]) { parts.push(...numbers.map(String)); continue; }
+    const s = numbers[0];
+    if (numbers.length > 1) flags.push(`"${m[0]}": episodes applied to season ${s} only`);
+    for (const piece of pieces(m[3])) {
       const [a, b] = span(piece);
       if (b < a) flags.push(`Could not read "${m[0]}"`);
-      else parts.push(`${s1}:${a}${b > a ? '-' + b : ''}`);
+      else parts.push(`${s}:${a}${b > a ? '-' + b : ''}`);
     }
   }
+  const across = new RegExp(`^${TO}$`, 'i');
+  if (found.some((f, i) => i && across.test(note.slice(found[i - 1].end, f.m.index))))
+    flags.push('A range across seasons is not filled in: only what is named at each end is selected');
+  const rest = found.reduce((text, f) => text.replace(f.m[0], ' '), note);
+  if (found.length && /\b(?:episodes?|eps?)\b\.?\s*\d/i.test(rest)) flags.push('Some episode numbers in this note were not read');
   if (/\bS\d{1,2}\s?E\d{1,3}\b/i.test(note)) flags.push('S01E05-style codes are not read. Write "Season 1 Ep. 5"');
   if (!found.length && /\b(seasons?|episodes?|eps?|specials?)\b/i.test(note))
     flags.push('The note mentions episodes but no season number, so the whole show is selected');
@@ -303,7 +328,7 @@ async function mdb(path, key, query = {}) {
     if (res.status === 429 && !/daily/i.test(reason) && attempt < 4) {
       const wait = Number(res.headers.get('Retry-After')) || 15;
       status(`MDBList asked us to slow down. Waiting ${wait}s...`);
-      await sleep(wait * 1000);
+      await pause(wait * 1000);
       continue;
     }
     if (!res.ok || reason || data === null) {
@@ -378,7 +403,7 @@ async function mdbRows(entries, key) {
   const unknown = [...new Set(entries.filter(x => x.type === 'season' || x.type === 'episode')
     .map(x => Number(x.show_id)).filter(id => id > 0 && !shows.has(id)))];
   for (const [i, id] of unknown.entries()) {
-    status(`Looking up shows: ${i + 1} of ${unknown.length}`);
+    progress('Looking up shows', i + 1, unknown.length);
     try {
       const {data} = await mdb(`/tmdb/show/${id}/`, key);
       const ref = refOf(data);
@@ -433,12 +458,21 @@ async function readMdbList(link, key) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let lastRequest = 0;
 class Stopped extends Error { constructor() { super('Stopped.'); } }
+/* A long wait that the Stop button can interrupt. */
+async function pause(ms) {
+  for (const end = Date.now() + ms; Date.now() < end;) {
+    if (S.stop) throw new Stopped();
+    await sleep(Math.min(250, end - Date.now()));
+  }
+}
 
 function baseUrl(text) {
   let t = text.trim().replace(/\/+$/, '');
   if (!t) throw new Error('Enter your server address.');
   if (!/^https?:\/\//i.test(t)) t = 'https://' + t;
-  const u = new URL(t);
+  let u;
+  try { u = new URL(t); }
+  catch { throw new Error('That server address is not valid. It should look like https://your-host'); }
   let path = u.pathname.replace(/\/+$/, '');
   if (!/\/jellyfin(\/|$)/i.test(path)) path += '/jellyfin';
   return u.origin + path;
@@ -487,7 +521,7 @@ async function call(method, path, {query = {}, body, anonymous = false, conn = S
     if (res.status === 429 && attempt < 6) {
       const wait = Number(res.headers.get('Retry-After')) || 10;
       status(`The server asked us to slow down. Waiting ${wait}s...`);
-      await sleep(wait * 1000);
+      await pause(wait * 1000);
       continue;
     }
     if (!res.ok) {
@@ -509,6 +543,11 @@ async function call(method, path, {query = {}, body, anonymous = false, conn = S
 function status(text, cls = '') {
   $('status').textContent = scrubKey(text);
   $('status').className = cls;
+  $('bar').hidden = true;
+}
+function progress(label, done, total) {
+  status(`${label}: ${done} of ${total}`);
+  Object.assign($('bar'), {max: total, value: done, hidden: false});
 }
 const scrubKey = t => [S.conn && S.conn.key, ...S.mdbSecrets.map(x => x[0])]
   .reduce((out, key) => key ? out.split(key).join('<key>') : out, String(t));
@@ -524,7 +563,7 @@ function refresh() {
   $('build').disabled = !ready;
   $('connect').disabled = S.busy;
   for (const id of ['file', 'mdbUrl', 'mdbKey', 'mdbLoad']) $(id).disabled = S.busy;
-  for (const id of ['profile', 'target', 'name']) $(id).disabled = S.busy;
+  for (const id of ['profile', 'target', 'name', 'allOn', 'allOff']) $(id).disabled = S.busy;
   $('rows').inert = S.busy;
   $('inspectBtn').disabled = S.busy || !S.conn;
   $('stop').hidden = !S.busy;
@@ -533,16 +572,12 @@ function refresh() {
 }
 
 function renderRows() {
-  const only = $('onlyFlagged').checked;
   const body = $('rows');
   body.replaceChildren();
   for (const row of S.rows) {
-    const notes = [...row.flags.map(f => el('span', {className: 'flag'}, f)),
-      ...row.problems.map(f => el('span', {className: 'flag bad'}, f))];
-    if (only && !notes.length) continue;
     const box = el('input', {type: 'checkbox', checked: row.on, disabled: row.kind === 'none'});
     box.setAttribute('aria-label', 'Include ' + row.title);
-    box.onchange = () => { row.on = box.checked; summarise(); };
+    box.onchange = () => { row.on = box.checked; changed(row); };
     let pick;
     if (row.kind === 'show') {
       pick = el('input', {type: 'text', value: row.selection});
@@ -551,21 +586,63 @@ function renderRows() {
         row.selection = pick.value;
         row.problems = [];
         try { readSelection(row.selection); } catch (e) { row.problems = [e.message]; }
-        renderRows();
+        changed(row);
       };
     } else pick = el('span', {className: 'dim'}, row.kind === 'movie' ? 'movie' : '');
-    body.append(el('tr', {}, el('td', {}, box), el('td', {}, row.pos),
-      el('td', {}, row.title, el('div', {className: 'dim'}, row.type), ...notes),
-      el('td', {className: 'dim'}, row.note), el('td', {}, pick)));
+    const notes = el('div'), count = el('div', {className: 'dim'});
+    const tr = el('tr', {}, el('td', {}, box), el('td', {}, row.pos),
+      el('td', {}, row.title, el('div', {className: 'dim'}, row.type), notes),
+      el('td', {className: 'dim'}, ...[row.note].filter(Boolean)), el('td', {}, pick, count));
+    row.ui = {tr, box, notes, count};
+    paint(row);
+    body.append(tr);
   }
+  applyFilter();
   summarise();
 }
+
+/* Updates one row in place, so typing in the table is not interrupted. */
+function paint(row) {
+  row.ui.notes.replaceChildren(...row.flags.map(f => el('span', {className: 'flag'}, f)),
+    ...row.problems.map(f => el('span', {className: 'flag bad'}, f)));
+  const show = row.count !== undefined && (row.kind === 'show' || row.count !== 1);
+  row.ui.count.textContent = show ? items(row.count) : '';
+  row.ui.count.style.visibility = row.stale ? 'hidden' : '';
+}
+
+/* Counts from an earlier check no longer hold once anything is edited. */
+function changed(...rows) {
+  for (const row of S.rows) if (row.count !== undefined) { row.stale = true; paint(row); }
+  rows.forEach(paint);
+  summarise();
+}
+
+function applyFilter() {
+  const find = $('find').value.trim().toLowerCase(), only = $('onlyFlagged').checked;
+  let shown = 0;
+  for (const row of S.rows) {
+    const hide = (only && !row.flags.length && !row.problems.length) ||
+      !`${row.title} ${row.note} ${row.type}`.toLowerCase().includes(find);
+    row.ui.tr.hidden = hide;
+    if (!hide) shown++;
+  }
+  $('noneShown').hidden = shown > 0 || !S.rows.length;
+}
+
+function tickShown(on) {
+  const rows = S.rows.filter(r => r.kind !== 'none' && !r.ui.tr.hidden);
+  for (const row of rows) row.on = row.ui.box.checked = on;
+  changed(...rows);
+}
+
+const items = n => `${n} item${n === 1 ? '' : 's'}`;
 
 function summarise() {
   const on = S.rows.filter(r => r.on);
   const flagged = S.rows.filter(r => r.flags.length || r.problems.length).length;
-  $('summary').textContent = `${S.rows.length} rows, ${on.filter(r => r.kind === 'movie').length} movies and specials, ` +
-    `${on.filter(r => r.kind === 'show').length} show selections, ${flagged} with a warning.`;
+  $('summary').textContent = `${S.rows.length} rows, ${on.length} ticked: ` +
+    `${on.filter(r => r.kind === 'movie').length} movies and specials, ` +
+    `${on.filter(r => r.kind === 'show').length} show selections. ${flagged} with a warning or problem.`;
 }
 
 async function run(label, job) {
@@ -577,18 +654,21 @@ async function run(label, job) {
     status(e.message, 'err');
     if (!(e instanceof Stopped)) $('debug').open = true;
   }
-  S.busy = false; S.stop = false; refresh();
+  S.busy = false; S.stop = false; $('bar').hidden = true; refresh();
 }
 
 function showRows(rows, source) {
   S.rows = rows; S.source = source;
   $('previewBox').hidden = !rows.length;
+  $('find').value = ''; $('onlyFlagged').checked = false;
   renderRows(); refresh();
 }
 function suggestName(name) {
   $('name').value = name.slice(0, 200);
   $('name').oninput();
 }
+// so that picking the same file again, after re-exporting it, reloads it
+$('file').onclick = () => { $('file').value = ''; };
 $('file').onchange = async () => {
   const file = $('file').files[0];
   if (!file) return;
@@ -614,11 +694,17 @@ $('mdbLoad').onclick = () => run('Load MDBList', async () => {
     (list.expected && list.expected !== list.rows.length ? ` MDBList says it has ${list.expected}, so check the end of the list.` : ''),
     list.expected && list.expected !== list.rows.length ? '' : 'good');
 });
-$('onlyFlagged').onchange = renderRows;
+$('onlyFlagged').onchange = applyFilter;
+$('find').oninput = applyFilter;
+$('allOn').onclick = () => tickShown(true);
+$('allOff').onclick = () => tickShown(false);
+for (const [fields, button] of [[['mdbUrl', 'mdbKey'], 'mdbLoad'], [['server', 'key'], 'connect']])
+  for (const id of fields) $(id).onkeydown = e => { if (e.key === 'Enter' && !$(button).disabled) $(button).click(); };
+window.addEventListener('beforeunload', e => { if (S.busy) { e.preventDefault(); e.returnValue = ''; } });
 $('stop').onclick = () => { S.stop = true; status('Stopping after the current request...'); };
 
 function disconnect() {
-  S.conn = null; S.previous = null;
+  S.conn = null; S.previous = null; S.cache.clear();
   $('after').hidden = true; refresh();
 }
 $('server').oninput = disconnect;
@@ -649,26 +735,30 @@ async function loadPlaylists(select) {
   $('target').replaceChildren(el('option', {value: ''}, 'Create a new playlist'),
     ...S.playlists.map(p => el('option', {value: p.id}, `Update "${p.name}"`)));
   const same = S.playlists.filter(p => p.name === $('name').value.trim());
-  $('target').value = select || (same.length === 1 ? same[0].id : '');
+  $('target').value = select ?? (same.length === 1 ? same[0].id : '');
 }
 $('profile').onchange = () => run('Change profile', async () => {
-  S.conn.userId = $('profile').value; S.previous = null;
+  S.conn.userId = $('profile').value; S.previous = null; S.cache.clear();
   await loadPlaylists();
 });
 $('name').oninput = () => {
   if (!S.conn) return;
-  const same = (S.playlists || []).filter(p => p.name === $('name').value.trim());
+  const same = S.playlists.filter(p => p.name === $('name').value.trim());
   $('target').value = same.length === 1 ? same[0].id : '';
 };
 
 /* ---------- resolve: read-only ---------- */
-async function episodesOf(tt, cache) {
-  if (!cache.has(tt)) {
-    const r = await call('GET', `/Shows/${itemId('series', tt)}/Episodes`, {query: {Fields: 'ProviderIds'}});
-    cache.set(tt, r.Items.map(e => ({id: e.Id, name: e.Name || '', s: e.ParentIndexNumber, e: e.IndexNumber,
-      unaired: e.LocationType === 'Virtual' || Date.parse(e.PremiereDate) > Date.now()})));
-  }
-  return cache.get(tt);
+async function episodesOf(tt) {
+  const hit = S.cache.get(tt);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.list;
+  let items = [];
+  try { items = (await call('GET', `/Shows/${itemId('series', tt)}/Episodes`, {query: {Fields: 'ProviderIds'}})).Items; }
+  catch (e) { if (e.status !== 404) throw e; }
+  const list = items.map(e => ({id: e.Id, name: e.Name || '', s: e.ParentIndexNumber, e: e.IndexNumber,
+    unaired: e.LocationType === 'Virtual' || Date.parse(e.PremiereDate) > Date.now()}));
+  // empty answers are not kept, so the next try asks again
+  if (list.length) S.cache.set(tt, {at: Date.now(), list});
+  return list;
 }
 
 function pickEpisodes(all, wanted) {
@@ -707,24 +797,40 @@ function titleMismatch(all, expect) {
     (other.length === 1 ? `, and has "${expect.title}" at ${other[0].s}:${other[0].e}` : '');
 }
 
+/* A playlist holds LIMIT items. A longer list is cut between rows where that is possible. */
+function splitParts(groups) {
+  let part = [];
+  const parts = [part];
+  for (const ids of groups) {
+    if (part.length && part.length + ids.length > LIMIT && ids.length <= LIMIT) parts.push(part = []);
+    for (const id of ids) {
+      if (part.length === LIMIT) parts.push(part = []);
+      part.push(id);
+    }
+  }
+  return parts;
+}
+
 async function resolveAll() {
   const rows = S.rows.filter(r => r.on);
-  if (!rows.length) throw new Error('No rows are selected.');
-  for (const row of S.rows) { row.problems = []; row.ids = []; }
+  if (!rows.length) throw new Error('No rows are ticked.');
+  for (const row of S.rows) { row.problems = []; row.ids = []; delete row.count; delete row.stale; paint(row); }
   for (const row of rows.filter(r => r.kind === 'show')) {
     try { row.wanted = readSelection(row.selection); }
-    catch (e) { row.problems = [e.message]; renderRows(); throw new Error(`Row ${row.pos} (${row.title}): ${e.message}`); }
+    catch (e) { row.problems = [e.message]; paint(row); throw new Error(`Row ${row.pos} (${row.title}): ${e.message}`); }
   }
-  const cache = new Map();
-  const shows = [...new Set(rows.filter(r => r.kind === 'show').map(r => r.tt))];
-  for (const [i, tt] of shows.entries()) {
-    status(`Reading episode lists: ${i + 1} of ${shows.length}`);
-    await episodesOf(tt, cache);
+  const episodes = new Map();
+  const shows = new Map(rows.filter(r => r.kind === 'show').map(r => [r.tt, r.title]));
+  let done = 0;
+  for (const [tt, title] of shows) {
+    progress('Reading episode lists', ++done, shows.size);
+    try { episodes.set(tt, await episodesOf(tt)); }
+    catch (e) { if (!(e instanceof Stopped)) e.message = `${title}: ${e.message}`; throw e; }
   }
   const movies = rows.filter(r => r.kind === 'movie');
   const known = new Set();
   for (let i = 0; i < movies.length; i += CHUNK) {
-    status(`Checking movies: ${Math.min(i + CHUNK, movies.length)} of ${movies.length}`);
+    progress('Checking movies', Math.min(i + CHUNK, movies.length), movies.length);
     const ids = movies.slice(i, i + CHUNK).map(r => itemId('movie', r.tt));
     const r = await call('GET', '/Items', {query: {Ids: ids.join(','), Fields: 'ProviderIds'}});
     for (const item of r.Items) known.add(item.Id);
@@ -737,33 +843,38 @@ async function resolveAll() {
       ids = [id];
       if (!known.has(id)) row.problems.push("No metadata on your server. It will be added but may not show");
     } else {
-      const picked = pickEpisodes(cache.get(row.tt), row.wanted);
+      const all = episodes.get(row.tt);
+      const picked = pickEpisodes(all, row.wanted);
       ids = picked.ids;
-      row.problems.push(...(cache.get(row.tt).length ? picked.problems : ['Your server has no episode list for this show']));
+      row.problems.push(...(all.length ? picked.problems : ['Your server has no episode list for this show']));
       const unchanged = row.expect && row.selection === `${row.expect.season}:${row.expect.episode}`;
-      const mismatch = unchanged && titleMismatch(cache.get(row.tt), row.expect);
+      const mismatch = unchanged && titleMismatch(all, row.expect);
       if (mismatch) row.problems.push(mismatch);
     }
     row.ids = ids.filter(id => !seen.has(id) && seen.add(id));
+    row.count = row.ids.length;
     const repeats = ids.length - row.ids.length;
     if (repeats) row.problems.push(`${repeats} already listed higher up, so not repeated`);
   }
-  const plan = {ids: rows.flatMap(r => r.ids), problemRows: rows.filter(r => r.problems.length).length};
+  const plan = {ids: rows.flatMap(r => r.ids), parts: splitParts(rows.map(r => r.ids)),
+    problemRows: rows.filter(r => r.problems.length).length};
   for (const r of rows.filter(r => r.problems.length)) log('ROW', `${r.pos} ${r.tt} [${r.selection}]: ${r.problems.join('; ')}`);
-  log('INFO', `Resolved ${plan.ids.length} items, ${plan.problemRows} rows with problems`);
-  renderRows();
+  log('INFO', `Resolved ${plan.ids.length} items in ${plan.parts.length} playlist(s), ${plan.problemRows} rows with problems`);
+  S.rows.forEach(paint);
+  applyFilter(); summarise();
   if (!plan.ids.length) throw new Error('Nothing on this list was found on your server.');
-  if (plan.ids.length > LIMIT)
-    throw new Error(`This comes to ${plan.ids.length} items and a playlist holds ${LIMIT}. Untick some rows and try again.`);
   return plan;
 }
 
-const planText = p => `${p.ids.length} items ready.` +
-  (p.problemRows ? ` Rows with problems: ${p.problemRows}, marked in red in the table above.` : ' No problems found.');
+const problemText = p => p.problemRows
+  ? ` Rows with problems: ${p.problemRows}, marked in red in the table above.` : ' No problems found.';
 
 $('check').onclick = () => run('Check', async () => {
+  S.cache.clear();
   const plan = await resolveAll();
-  status(planText(plan) + ' Nothing was changed.', plan.problemRows ? '' : 'good');
+  const split = plan.parts.length > 1
+    ? ` A playlist holds ${LIMIT}, so they will go into ${plan.parts.length} playlists.` : '';
+  status(`${items(plan.ids.length)} ready.${split}${problemText(plan)} Nothing was changed.`, plan.problemRows ? '' : 'good');
 });
 
 /* ---------- write ---------- */
@@ -786,35 +897,57 @@ async function createPlaylist(name, ids) {
     compare(await itemsIn(Id), ids.slice(0, 1));
     saved = true;
     for (let i = 1; i < ids.length; i += CHUNK) {
-      status(`Adding: ${Math.min(i + CHUNK, ids.length)} of ${ids.length}`);
+      progress(`Adding to "${name}"`, Math.min(i + CHUNK, ids.length), ids.length);
       await call('POST', `/Playlists/${Id}/Items`, {query: {ids: ids.slice(i, i + CHUNK).join(',')}});
     }
     compare(await itemsIn(Id), ids);
   } catch (e) {
-    if (!saved) {
-      S.stop = false;
-      await call('DELETE', `/Items/${Id}`).catch(x => log('ERROR', `Cleanup failed: ${x.message}`));
-    } else e.message += ` The partly filled playlist "${name}" was left on your server.`;
+    S.stop = false;
+    if (!saved) await call('DELETE', `/Items/${Id}`).catch(x => log('ERROR', `Cleanup failed: ${x.message}`));
+    else {
+      // list it, so that trying again fills this playlist instead of making a second one
+      await loadPlaylists(Id).catch(x => log('ERROR', `Could not reload playlists: ${x.message}`));
+      e.message += ` The partly filled playlist "${name}" was left on your server. Press "Create or update playlist" to fill it.`;
+    }
     throw e;
   }
   return Id;
 }
 
-$('build').onclick = () => run('Build', async () => {
-  const plan = await resolveAll();
-  const target = $('target').value;
-  const name = $('name').value.trim();
+async function updatePlaylist(id, ids) {
+  await call('POST', `/Playlists/${id}`, {body: {Ids: ids}});
+  const stopping = S.stop;
+  S.stop = false; // the change is made, so finish checking it
+  compare(await itemsIn(id), ids);
+  S.stop ||= stopping;
+}
+
+const partName = (base, n) => `${base.slice(0, 190)} (part ${n})`;
+const PART = / \(part (\d+)\)$/;
+
+/* Other playlists under this name, such as parts of a longer build. They are reported, never deleted. */
+function leftovers(base, parts, keep = '') {
+  const old = S.playlists.filter(p => {
+    if (p.id === keep) return false;
+    if (parts && p.name === base) return true;
+    const m = PART.exec(p.name);
+    return m && p.name.replace(PART, '') === base.slice(0, 190) && Number(m[1]) > parts;
+  });
+  return old.length ? ` Not changed, and may be out of date: ${old.map(p => `"${p.name}"`).join(', ')}. ` +
+    'Delete in your app if you no longer want it.' : '';
+}
+
+async function buildOne(plan, target, name) {
   if (target) {
     const before = await itemsIn(target);
     const label = S.playlists.find(p => p.id === target).name;
     const ok = confirm(`Replace everything in "${label}"?\n\nNow: ${before.length} items\nAfter: ${plan.ids.length} items` +
       (plan.problemRows ? `\n\nRows with problems: ${plan.problemRows}.` : ''));
     if (!ok) { status('Cancelled. Nothing was changed.'); return; }
-    S.previous = {id: target, ids: before, userId: S.conn.userId};
+    S.previous = [{id: target, ids: before}];
     status('Updating...');
-    await call('POST', `/Playlists/${target}`, {body: {Ids: plan.ids}});
-    compare(await itemsIn(target), plan.ids);
-    status(`Updated "${label}". ${planText(plan)}`, 'good');
+    await updatePlaylist(target, plan.ids);
+    status(`Updated "${label}". ${items(plan.ids.length)}.${problemText(plan)}${leftovers(label.replace(PART, ''), 0, target)}`, 'good');
   } else {
     if (!name) throw new Error('Give the playlist a name.');
     if (S.playlists.some(p => p.name === name) && !confirm(`You already have "${name}". Create a second one?`)) {
@@ -822,16 +955,71 @@ $('build').onclick = () => run('Build', async () => {
     }
     const id = await createPlaylist(name, plan.ids);
     await loadPlaylists(id);
-    status(`Created "${name}" and checked its order. ${planText(plan)}`, 'good');
+    status(`Created "${name}" and checked its order. ${items(plan.ids.length)}.${problemText(plan)}${leftovers(name, 0, id)}`, 'good');
   }
+}
+
+/* Parts are matched by name, so running it again updates the same playlists. */
+async function buildParts(plan, base) {
+  if (!base) throw new Error('Give the playlist a name.');
+  const todo = plan.parts.map((ids, i) => {
+    const name = partName(base, i + 1);
+    const same = S.playlists.filter(p => p.name === name);
+    if (same.length > 1) throw new Error(`You have ${same.length} playlists called "${name}". Delete or rename the extras first.`);
+    return {name, ids, id: same.length ? same[0].id : ''};
+  });
+  for (const t of todo) if (t.id) t.before = await itemsIn(t.id);
+  const intro = todo.length > 1
+    ? `This is ${plan.ids.length} items and a playlist holds ${LIMIT}, so it goes into ${todo.length} playlists:`
+    : `This list was saved in parts before. At ${plan.ids.length} items it now fits in the first one:`;
+  const ok = confirm(`${intro}\n\n` +
+    todo.map(t => t.id ? `Replace "${t.name}": ${t.before.length} items now, ${t.ids.length} after`
+      : `Create "${t.name}": ${t.ids.length} items`).join('\n') +
+    (plan.problemRows ? `\n\nRows with problems: ${plan.problemRows}.` : ''));
+  if (!ok) { status('Cancelled. Nothing was changed.'); return; }
+  const replaced = todo.filter(t => t.id).map(t => ({id: t.id, ids: t.before}));
+  S.previous = replaced.length ? replaced : null;
+  const done = [];
+  try {
+    for (const t of todo) {
+      status(`Saving "${t.name}"...`);
+      if (t.id) await updatePlaylist(t.id, t.ids);
+      else await createPlaylist(t.name, t.ids);
+      done.push(`"${t.name}"`);
+    }
+  } catch (e) {
+    if (done.length) e.message += ` Already saved: ${done.join(', ')}.`;
+    throw e;
+  }
+  await loadPlaylists('');
+  status(`Saved ${done.join(', ')} and checked ${done.length > 1 ? 'their' : 'its'} order. ${items(plan.ids.length)}.` +
+    `${problemText(plan)}${leftovers(base, todo.length)}`, 'good');
+}
+
+$('build').onclick = () => run('Build', async () => {
+  const plan = await resolveAll();
+  const target = $('target').value;
+  // read the playlists again: they may have changed in another app since connecting
+  await loadPlaylists(target);
+  if (target && !S.playlists.some(p => p.id === target)) {
+    await loadPlaylists();
+    throw new Error('That playlist is no longer on your server. Check the "Playlist" box and try again.');
+  }
+  const name = $('name').value.trim();
+  const picked = target ? S.playlists.find(p => p.id === target).name : '';
+  if (plan.parts.length > 1) return buildParts(plan, picked ? picked.replace(PART, '') : name);
+  // a list that was split before keeps using its parts, even once it fits in one
+  const has = n => S.playlists.some(p => p.name === n);
+  if (!target && !has(name) && has(partName(name, 1))) return buildParts(plan, name);
+  return buildOne(plan, target, name);
 });
 
 $('restore').onclick = () => run('Restore', async () => {
-  const {id, ids} = S.previous;
-  await call('POST', `/Playlists/${id}`, {body: {Ids: ids}});
-  compare(await itemsIn(id), ids);
+  for (const {id, ids} of S.previous) await updatePlaylist(id, ids);
+  const what = S.previous.length === 1 ? `the previous ${S.previous[0].ids.length} items`
+    : `the previous contents of ${S.previous.length} playlists`;
   S.previous = null;
-  status(`Put back the previous ${ids.length} items.`, 'good');
+  status(`Put back ${what}.`, 'good');
 });
 
 /* ---------- debugger ---------- */
@@ -839,7 +1027,8 @@ $('inspectBtn').onclick = () => run('Look up', async () => {
   const tt = $('inspect').value.trim().toLowerCase();
   if (!/^(tt|tmdb:)\d+$/.test(tt)) throw new Error('Enter a tt number like tt2364582, or tmdb:1403.');
   const movie = await call('GET', '/Items', {query: {Ids: itemId('movie', tt), Fields: 'ProviderIds'}});
-  const episodes = await episodesOf(tt, new Map());
+  S.cache.delete(tt);
+  const episodes = await episodesOf(tt);
   log('LOOK', `${tt} movie ID ${itemId('movie', tt)}: ${movie.Items.length ? `found "${movie.Items[0].Name}"` : 'not found'}`);
   log('LOOK', `${tt} series ID ${itemId('series', tt)}: ${episodes.length} episodes`);
   for (const s of [...new Set(episodes.map(x => x.s))].sort((a, b) => a - b)) {
