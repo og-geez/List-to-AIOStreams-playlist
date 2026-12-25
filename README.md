@@ -9,10 +9,13 @@ and to MDBList.
 **Status: early.** MDBList and IMDb imports have both worked on a real AIOStreams
 server. That is one setup so far, so please report problems.
 
+**Use it here:** https://og-geez.github.io/List-to-AIOStreams-playlist/
+
 ## Use
 
-1. Download `index.html` to a computer and open it in a browser such as Chrome or
-   Safari. A preview inside an app or on GitHub will not run it.
+1. Open the link above in a browser such as Chrome or Safari, or download
+   `index.html` and open that. A preview inside an app or of the file on GitHub
+   will not run it.
 2. Load a list, one of two ways:
    - **MDBList:** paste the list link and your free MDBList API key, then
      **Load list**.
@@ -22,8 +25,8 @@ server. That is one setup so far, so please report problems.
 4. Enter your server address and Jellyfin API key, then **Connect**.
 5. **Check against server** (reads only), then **Create or update playlist**.
 
-If your server is on plain `http://` (not localhost), open the downloaded file
-rather than a copy hosted on `https://`; browsers block that combination.
+If your server is on plain `http://` (not localhost), use the downloaded file,
+not the link above; browsers block an `https://` page from reaching it.
 
 ## MDBList lists
 
