@@ -1,0 +1,889 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>List to AIOStreams</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1a1d23;--dim:#626a76;--line:#dde1e7;--acc:#2f6fd6;--warn:#8a5a00;--warnbg:#fff4d6;--bad:#a8231b;--badbg:#fde8e6;--ok:#1c6b3a}
+@media (prefers-color-scheme:dark){:root{--bg:#14161a;--card:#1d2026;--ink:#e8eaee;--dim:#9aa2ae;--line:#323742;--acc:#6ea4f5;--warn:#f0c464;--warnbg:#3a3017;--bad:#ff9a92;--badbg:#40201e;--ok:#7fd6a0}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:8px 0 2px}
+h2{font-size:16px;margin:0 0 10px}
+p{margin:6px 0}
+.dim{color:var(--dim);font-size:13px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:14px 0}
+label{display:block;font-size:13px;color:var(--dim);margin:8px 0 3px}
+input[type=text],input[type=password],select{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+button{padding:8px 14px;border:1px solid var(--acc);border-radius:6px;background:var(--acc);color:#fff;font:inherit;cursor:pointer;margin:10px 8px 0 0}
+button.alt{background:transparent;color:var(--acc)}
+button:disabled{opacity:.45;cursor:default}
+.scroll{max-height:460px;overflow:auto;border:1px solid var(--line);border-radius:6px;margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;vertical-align:top;padding:6px 8px;border-bottom:1px solid var(--line)}
+th{position:sticky;top:0;background:var(--card)}
+td input[type=text]{min-width:110px;padding:4px 6px}
+.flag{display:block;border-radius:4px;padding:2px 6px;margin-top:3px;background:var(--warnbg);color:var(--warn)}
+.flag.bad{background:var(--badbg);color:var(--bad)}
+.good{color:var(--ok)}.err{color:var(--bad)}
+#status{white-space:pre-wrap;margin-top:10px}
+pre{white-space:pre-wrap;word-break:break-all;font:12px/1.4 ui-monospace,monospace;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;max-height:320px;overflow:auto}
+summary{cursor:pointer;font-weight:600}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>div{flex:1;min-width:200px}
+[hidden]{display:none!important}
+@media (max-width:600px){
+#rowTable thead{display:none}
+#rowTable tr{display:grid;grid-template-columns:28px 36px 1fr;border-bottom:1px solid var(--line)}
+#rowTable td{border:0;padding:4px 6px}
+#rowTable td:nth-child(n+4){grid-column:3}
+}
+</style>
+</head>
+<body>
+<main>
+<h1>List to AIOStreams playlist</h1>
+<p class="dim">Runs entirely in your browser. Each API key goes only to the service it belongs to, and is never saved.</p>
+
+<p id="previewWarning" class="flag bad" hidden></p>
+
+<section>
+<h2>1. Your list</h2>
+<p><strong>From MDBList</strong></p>
+<div class="row">
+<div><label for="mdbUrl">List link</label><input type="text" id="mdbUrl" placeholder="https://mdblist.com/lists/name/my-list" autocomplete="off"></div>
+<div><label for="mdbKey">MDBList API key</label><input type="password" id="mdbKey" autocomplete="off"></div>
+</div>
+<p class="dim">The key is free, in your MDBList preferences. Movies, shows, seasons and episodes are all read.</p>
+<button id="mdbLoad">Load list</button>
+<p style="margin-top:18px"><strong>Or from IMDb</strong></p>
+<p class="dim">On IMDb, open your list and choose Export, then pick the downloaded CSV here.</p>
+<input type="file" id="file" accept=".csv,text/csv">
+<details>
+<summary>How to pick seasons and episodes on IMDb</summary>
+<p>Write it in the list item's description on IMDb. Other text around it is fine.</p>
+<table>
+<tr><td><code>Season 2</code></td><td>all of season 2</td></tr>
+<tr><td><code>Seasons 1-3</code></td><td>seasons 1, 2 and 3</td></tr>
+<tr><td><code>Season 1 Ep. 1-7</code></td><td>episodes 1 to 7</td></tr>
+<tr><td><code>Season 1 Ep. 2, 4, 6-8</code></td><td>those episodes</td></tr>
+<tr><td><code>Season 1 Ep. 17-22 Season 2 Ep. 1-2</code></td><td>both, in that order</td></tr>
+<tr><td>no season mentioned</td><td>every aired episode, no specials</td></tr>
+</table>
+</details>
+</section>
+
+<section id="previewBox" hidden>
+<h2>2. Check what will be added</h2>
+<p id="summary"></p>
+<p class="dim">Selection is editable: <code>all</code>, <code>2</code>, <code>1:1-7 2:3</code>. Untick a row to leave it out.</p>
+<label><input type="checkbox" id="onlyFlagged"> Show only rows with a warning</label>
+<div class="scroll"><table id="rowTable">
+<thead><tr><th></th><th>#</th><th>Title</th><th>Note or details</th><th>Selection</th></tr></thead>
+<tbody id="rows"></tbody>
+</table></div>
+</section>
+
+<section>
+<h2>3. Your server</h2>
+<div class="row">
+<div><label for="server">Server address</label><input type="text" id="server" placeholder="https://your-host" autocomplete="off"></div>
+<div><label for="key">Jellyfin API key</label><input type="password" id="key" autocomplete="off"></div>
+</div>
+<button id="connect">Connect</button>
+<div id="after" hidden>
+<div class="row">
+<div><label for="profile">Profile</label><select id="profile"></select></div>
+<div><label for="target">Playlist</label><select id="target"></select></div>
+<div><label for="name">Name for a new playlist</label><input type="text" id="name" maxlength="200" value="My watch order" data-default="My watch order"></div>
+</div>
+</div>
+</section>
+
+<section>
+<h2>4. Build</h2>
+<p class="dim">"Check" only reads from your server. Nothing changes until you press "Create or update".</p>
+<button id="check" class="alt" disabled>Check against server</button>
+<button id="build" disabled>Create or update playlist</button>
+<button id="restore" class="alt" hidden>Restore previous contents</button>
+<button id="stop" class="alt" hidden>Stop</button>
+<div id="status" role="status"></div>
+</section>
+
+<section>
+<details id="debug">
+<summary>Debugger</summary>
+<p class="dim">The report leaves out your API keys, server address and profile names. It does include your list's titles and notes. Read it over before you share it.</p>
+<label><input type="checkbox" id="verbose"> Also record successful response bodies (shortened)</label>
+<label for="inspect">Look up one title (tt number or tmdb:number) to see what your server knows about it</label>
+<input type="text" id="inspect" placeholder="tt2364582">
+<button id="inspectBtn" class="alt" disabled>Look up</button>
+<button id="copy" class="alt">Copy report</button>
+<button id="save" class="alt">Download report</button>
+<pre id="log" aria-label="Debug log"></pre>
+</details>
+</section>
+</main>
+
+<script>
+'use strict';
+const VERSION = '0.2.1';
+const PREVIEW = !['http:', 'https:', 'file:'].includes(location.protocol);
+const PREVIEW_HELP = 'This is a preview inside an app, which blocks connections. Save the file and open it in a browser such as Safari or Chrome.';
+const LIMIT = 1000, CHUNK = 40, GAP_MS = 130, MDB_MAX = 10000;
+const MDB_API = 'https://api.mdblist.com';
+const $ = id => document.getElementById(id);
+const S = {rows: [], conn: null, previous: null, busy: false, stop: false, secrets: [], mdbSecrets: [], source: 'none', log: []};
+
+/* ---------- debug log ---------- */
+function scrub(text) {
+  let out = String(text);
+  for (const [value, label] of [[location.href, '<page>'], ...S.mdbSecrets, ...S.secrets]) if (value) out = out.split(value).join(label);
+  return out;
+}
+function log(kind, message) {
+  const line = `${new Date().toISOString().slice(11, 23)} ${kind.padEnd(5)} ${scrub(message)}`;
+  S.log.push(line);
+  if (S.log.length > 3000) S.log.shift();
+  $('log').textContent = S.log.slice(-200).join('\n');
+  $('log').scrollTop = $('log').scrollHeight;
+}
+window.addEventListener('error', e => log('CRASH', `${e.message} (line ${e.lineno})`));
+window.addEventListener('unhandledrejection', e => log('CRASH', e.reason && e.reason.stack || e.reason));
+
+/* ---------- CSV and notes ---------- */
+function parseCSV(text) {
+  const out = [];
+  let row = [], cell = '', quoted = false;
+  text = text.replace(/^\uFEFF/, '');
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (text[i + 1] === '"') { cell += '"'; i++; }
+      else quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); out.push(row); row = []; cell = '';
+    } else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); out.push(row); }
+  const [head, ...body] = out.filter(r => r.some(v => v.trim()));
+  if (!head) throw new Error('The file is empty.');
+  return body.map(r => Object.fromEntries(head.map((h, i) => [h.trim(), r[i] || ''])));
+}
+
+const NUM = '\\d{1,3}(?!\\d)';
+const RANGE = `${NUM}(?:\\s*[-\u2013\u2014]\\s*${NUM})?`;
+const MENTION = new RegExp(
+  `\\bSeasons?\\s*(${RANGE})(?:\\s*[,:]?\\s*\\b(?:Episodes?|Eps?)\\b\\.?\\s*(${RANGE}(?:\\s*(?:,|&)\\s*${RANGE})*))?`, 'gi');
+const JOINERS = /^(and|then|only|plus|through|to|or|also)\b/;
+
+function span(text) {
+  const [a, b] = text.split(/[-\u2013\u2014]/).map(Number);
+  return [a, b === undefined ? a : b];
+}
+function readNote(note) {
+  const flags = [];
+  const found = [...note.matchAll(MENTION)].map(m => {
+    const after = note.slice(m.index + m[0].length).replace(/^\s+/, '');
+    const midSentence = !m[2] && /^\p{Ll}/u.test(after) && !JOINERS.test(after);
+    return {m, midSentence};
+  });
+  const parts = [];
+  for (const {m, midSentence} of found) {
+    if (midSentence) {
+      const skip = found.some(f => !f.midSentence);
+      flags.push(`"${m[0]}" looks like part of a sentence, so it was ${skip ? 'ignored' : 'used anyway'}`);
+      if (skip) continue;
+    }
+    const [s1, s2] = span(m[1]);
+    if (s2 < s1) { flags.push(`Could not read "${m[0]}"`); continue; }
+    if (!m[2]) { for (let s = s1; s <= s2; s++) parts.push(String(s)); continue; }
+    if (s2 !== s1) flags.push(`"${m[0]}": episodes applied to season ${s1} only`);
+    for (const piece of m[2].split(/[,&]/)) {
+      const [a, b] = span(piece);
+      if (b < a) flags.push(`Could not read "${m[0]}"`);
+      else parts.push(`${s1}:${a}${b > a ? '-' + b : ''}`);
+    }
+  }
+  if (/\bS\d{1,2}\s?E\d{1,3}\b/i.test(note)) flags.push('S01E05-style codes are not read. Write "Season 1 Ep. 5"');
+  if (!found.length && /\b(seasons?|episodes?|eps?|specials?)\b/i.test(note))
+    flags.push('The note mentions episodes but no season number, so the whole show is selected');
+  return {selection: parts.join(' ') || 'all', flags};
+}
+
+const SHOWS = ['tvseries', 'tvminiseries'];
+const UNSUPPORTED = ['tvepisode', 'videogame', 'podcastseries', 'podcastepisode'];
+function readList(text) {
+  const records = parseCSV(text);
+  if (!records.length || !('Const' in records[0]) || !('Title Type' in records[0]))
+    throw new Error('This does not look like an IMDb list export: the "Const" and "Title Type" columns are missing.');
+  records.sort((a, b) => Number(a.Position || 0) - Number(b.Position || 0));
+  return records.map((r, i) => {
+    const type = r['Title Type'].replace(/[\s-]/g, '').toLowerCase();
+    const note = (r.Description || '').trim();
+    const row = {pos: r.Position || String(i + 1), tt: r.Const.trim(), title: r.Title || r.Const,
+      type: r['Title Type'], note, flags: [], problems: [], on: true, ids: []};
+    row.kind = SHOWS.includes(type) ? 'show' : UNSUPPORTED.includes(type) ? 'none' : 'movie';
+    if (!/^tt\d+$/.test(row.tt)) row.kind = 'none';
+    if (row.kind === 'show') Object.assign(row, readNote(note));
+    else row.selection = row.kind === 'movie' ? 'movie' : '';
+    if (row.kind === 'none') { row.on = false; row.flags.push(`${row.type || 'This entry'} can't be added yet`); }
+    return row;
+  });
+}
+
+/* Selection text to [{season, first, last}]; null means every season. */
+function readSelection(text) {
+  const t = text.trim().toLowerCase();
+  if (t === 'all') return null;
+  if (!t) throw new Error('Selection is empty');
+  return t.split(/\s+/).map(p => {
+    const m = /^(\d{1,3})(?::(\d{1,3})(?:-(\d{1,3}))?)?$/.exec(p);
+    if (!m) throw new Error(`"${p}" is not a selection. Use all, 2, or 1:1-7`);
+    const first = m[2] === undefined ? undefined : Number(m[2]);
+    const last = m[3] === undefined ? first : Number(m[3]);
+    if (last < first) throw new Error(`"${p}" runs backwards`);
+    return {season: Number(m[1]), first, last};
+  });
+}
+
+/* AIOStreams packs a tt or tmdb: number into the item ID. Internal format, may change. */
+function itemId(kind, ref) {
+  const tmdb = ref.startsWith('tmdb:');
+  const b = new Uint8Array(16);
+  b[0] = 0xa1;
+  b[1] = ((kind === 'movie' ? 1 : 2) << 4) | (tmdb ? 2 : 1);
+  b[2] = kind === 'movie' ? 1 : 2;
+  let n = Number(ref.slice(tmdb ? 5 : 2));
+  for (let i = 8; i >= 3; i--) { b[i] = n % 256; n = Math.floor(n / 256); }
+  b.fill(0xff, 9, 13);
+  return [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+/* ---------- MDBList ---------- */
+function mdbListRef(text) {
+  let u;
+  try { u = new URL(/^https?:\/\//i.test(text.trim()) ? text.trim() : 'https://' + text.trim()); }
+  catch { u = null; }
+  const parts = u ? u.pathname.split('/').filter(Boolean) : [];
+  if (parts.length === 4 && parts[3].toLowerCase() === 'json') parts.pop();
+  if (!u || !/^(www\.)?mdblist\.com$/i.test(u.hostname) || parts.length !== 3 || parts[0] !== 'lists')
+    throw new Error('Paste a list link like https://mdblist.com/lists/name/my-list. External lists are not supported yet.');
+  return {user: decodeURIComponent(parts[1]), slug: decodeURIComponent(parts[2])};
+}
+
+/* A plain GET with the key in the address: MDBList refuses the browser's preflight check. */
+async function mdb(path, key, query = {}) {
+  const params = new URLSearchParams(query);
+  const shown = `MDBList GET ${path}${params.size ? '?' + params : ''}`;
+  params.set('apikey', key);
+  for (let attempt = 1; ; attempt++) {
+    if (S.stop) throw new Stopped();
+    await sleep(Math.max(0, lastRequest + GAP_MS - Date.now()));
+    lastRequest = Date.now();
+    const started = performance.now();
+    let res, text;
+    try {
+      res = await fetch(`${MDB_API}${path}?${params}`, {cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(60000)});
+      text = await res.text();
+    } catch (e) {
+      log('NET', `${shown} -> ${e.name}: ${e.message}`);
+      if (PREVIEW || e.name === 'DataCloneError') throw new Error(PREVIEW_HELP);
+      throw new Error('Could not read from MDBList. Check your connection. An ad or privacy blocker can also stop this, and so can a browser refusal (CORS).');
+    }
+    log('HTTP', `${shown} -> ${res.status} ${Math.round(performance.now() - started)}ms ${text.length}b`);
+    let data = null;
+    try { data = JSON.parse(text); } catch { /* handled below */ }
+    const reason = data && !Array.isArray(data) && (data.error || (data.response === false && 'request refused')) || '';
+    if (res.status === 429 && !/daily/i.test(reason) && attempt < 4) {
+      const wait = Number(res.headers.get('Retry-After')) || 15;
+      status(`MDBList asked us to slow down. Waiting ${wait}s...`);
+      await sleep(wait * 1000);
+      continue;
+    }
+    if (!res.ok || reason || data === null) {
+      log('BODY', text.slice(0, 500));
+      const why = res.status === 429 || /limit/i.test(reason) ? 'MDBList limit reached. Wait and try again.'
+        : res.status === 401 || /api ?key/i.test(reason) ? 'MDBList rejected the API key.'
+        : res.status === 403 || res.status === 404 ? 'MDBList has no list or title there that this key can read.'
+        : `MDBList answered ${res.status}${reason ? ': ' + reason : ''}.`;
+      const err = new Error(why);
+      err.status = res.status;
+      err.fatal = res.status === 401 || res.status === 429 || /api ?key|limit/i.test(reason);
+      throw err;
+    }
+    if ($('verbose').checked) log('BODY', text.slice(0, 500));
+    return {data, headers: res.headers};
+  }
+}
+
+const MDB_KINDS = {movies: 'movie', shows: 'show', seasons: 'season', episodes: 'episode'};
+async function mdbItems(listId, key) {
+  const out = [];
+  let cursor = '', read = 0;
+  while (read < MDB_MAX) {
+    const query = {limit: '1000'};
+    if (cursor) query.cursor = cursor;
+    else if (read) query.offset = String(read);
+    const {data, headers} = await mdb(`/lists/${listId}/items`, key, query);
+    const arrays = Array.isArray(data) ? {movies: data.filter(x => x.mediatype === 'movie'), shows: data.filter(x => x.mediatype === 'show')} : data;
+    if (!Object.keys(MDB_KINDS).some(k => Array.isArray(arrays[k]))) {
+      log('ERROR', `Unexpected response keys: ${Object.keys(data).join(', ')}`);
+      throw new Error('MDBList answered in a format this tool does not know. Copy the debug report.');
+    }
+    let got = 0;
+    for (const [name, type] of Object.entries(MDB_KINDS)) {
+      const items = arrays[name] || [];
+      if (items.length && !read) log('INFO', `First ${type} entry: ${JSON.stringify(items[0]).slice(0, 600)}`);
+      for (const item of items) out.push({...item, type});
+      got += items.length;
+    }
+    read += got;
+    log('INFO', `List ${listId}: page of ${got}, keys ${Object.keys(data).join(', ')}`);
+    if (!got) break;
+    const next = data.pagination && data.pagination.next_cursor;
+    if (next) {
+      if (next === cursor) throw new Error('MDBList returned the same page twice.');
+      cursor = next;
+      continue;
+    }
+    cursor = '';
+    const more = data.pagination && typeof data.pagination.has_more === 'boolean' ? data.pagination.has_more
+      : headers.get('X-Has-More') !== null ? headers.get('X-Has-More') === 'true' : got >= 1000;
+    if (!more) break;
+  }
+  return out;
+}
+
+/* The IMDb number if MDBList has one, else the TMDB number. */
+function refOf(item) {
+  const ids = item.ids || {};
+  const imdb = String(ids.imdb || item.imdb_id || item.imdbid || '').trim();
+  if (/^tt\d+$/.test(imdb)) return imdb;
+  const tmdb = Number(ids.tmdb || item.tmdb_id || item.tmdbid || item.id);
+  return Number.isInteger(tmdb) && tmdb > 0 ? `tmdb:${tmdb}` : '';
+}
+
+async function mdbRows(entries, key) {
+  const shows = new Map();
+  for (const x of entries) if (x.type === 'show') {
+    const tmdb = Number((x.ids || {}).tmdb || x.id);
+    if (tmdb) shows.set(tmdb, {ref: refOf(x), title: x.title});
+  }
+  const unknown = [...new Set(entries.filter(x => x.type === 'season' || x.type === 'episode')
+    .map(x => Number(x.show_id)).filter(id => id > 0 && !shows.has(id)))];
+  for (const [i, id] of unknown.entries()) {
+    status(`Looking up shows: ${i + 1} of ${unknown.length}`);
+    try {
+      const {data} = await mdb(`/tmdb/show/${id}/`, key);
+      const ref = refOf(data);
+      shows.set(id, {ref: ref.startsWith('tt') ? ref : `tmdb:${id}`, title: data.title});
+    } catch (e) {
+      if (e.fatal || e.status === undefined) throw e;
+      shows.set(id, {ref: `tmdb:${id}`, title: `TMDB show ${id}`, failed: true});
+    }
+  }
+  return entries.map((x, i) => {
+    const row = {pos: String(x.rank ?? i + 1), type: x.type[0].toUpperCase() + x.type.slice(1), note: '',
+      flags: [], problems: [], on: true, ids: [], kind: x.type === 'movie' ? 'movie' : 'show'};
+    const skip = why => Object.assign(row, {kind: 'none', on: false, tt: '', selection: '', title: x.title || '(no title)', flags: [why]});
+    if (x.type === 'movie' || x.type === 'show') {
+      Object.assign(row, {tt: refOf(x), title: x.title || refOf(x), selection: x.type === 'movie' ? 'movie' : 'all'});
+      if (!row.tt) return skip('No IMDb or TMDB number on MDBList');
+      if (x.release_year) row.note = String(x.release_year);
+    } else {
+      const show = shows.get(Number(x.show_id));
+      const season = Number(x.season_number), episode = Number(x.episode_number);
+      if (!show || x.season_number == null || !(season >= 0) || (x.type === 'episode' && !(episode > 0)))
+        return skip(`MDBList did not say which show, season or episode this ${x.type} is`);
+      Object.assign(row, {tt: show.ref, title: show.title || x.title, selection: x.type === 'season' ? String(season) : `${season}:${episode}`});
+      row.note = x.type === 'season' ? `Season ${season}` : `S${season}E${episode}${x.title ? ' "' + x.title + '"' : ''}`;
+      if (x.type === 'episode') row.expect = {season, episode, title: x.title || ''};
+      if (show.failed) row.flags.push('Could not look up this show on MDBList');
+    }
+    if (row.tt.startsWith('tmdb:')) row.flags.push('No IMDb number, so the TMDB number is used');
+    return row;
+  });
+}
+
+async function readMdbList(link, key) {
+  const {user, slug} = mdbListRef(link);
+  status('Reading the list from MDBList...');
+  const {data} = await mdb(`/lists/${encodeURIComponent(user)}/${encodeURIComponent(slug)}`, key);
+  const lists = (Array.isArray(data) ? data : [data]).filter(l => l && Number(l.id) > 0);
+  if (!lists.length) throw new Error('MDBList has no list there that this key can read.');
+  const entries = [];
+  for (const list of lists) entries.push(...await mdbItems(Number(list.id), key));
+  const rank = x => Number.isFinite(Number(x.rank)) ? Number(x.rank) : Infinity;
+  entries.sort((a, b) => rank(a) - rank(b));
+  if (!entries.length) throw new Error('That list is empty.');
+  const count = type => entries.filter(x => x.type === type).length;
+  log('INFO', `MDBList entries: ${Object.values(MDB_KINDS).map(t => `${count(t)} ${t}`).join(', ')}`);
+  const expected = lists.reduce((n, l) => n + (Number(l.items) || 0), 0);
+  if (expected && expected !== entries.length) log('WARN', `MDBList says the list has ${expected} items, but ${entries.length} were read`);
+  return {name: lists[0].name || slug, expected, rows: await mdbRows(entries, key)};
+}
+
+/* ---------- server ---------- */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let lastRequest = 0;
+class Stopped extends Error { constructor() { super('Stopped.'); } }
+
+function baseUrl(text) {
+  let t = text.trim().replace(/\/+$/, '');
+  if (!t) throw new Error('Enter your server address.');
+  if (!/^https?:\/\//i.test(t)) t = 'https://' + t;
+  const u = new URL(t);
+  let path = u.pathname.replace(/\/+$/, '');
+  if (!/\/jellyfin(\/|$)/i.test(path)) path += '/jellyfin';
+  return u.origin + path;
+}
+
+async function explainNetworkError(base) {
+  const local = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/)/i.test(base);
+  if (location.protocol === 'https:' && base.startsWith('http:') && !local)
+    return 'This page is on https and your server is on http, so the browser blocks it. Download this file and open it from your computer.';
+  try {
+    await fetch(base + '/System/Info/Public', {mode: 'no-cors', cache: 'no-store'});
+    return 'The server answers, but the browser was not allowed to read the reply (CORS). A reverse proxy or login page in front of it is the usual cause.';
+  } catch {
+    return 'Could not reach the server. Check the address, that it is running, and that this device can reach it.';
+  }
+}
+
+async function call(method, path, {query = {}, body, anonymous = false, conn = S.conn} = {}) {
+  const params = new URLSearchParams(query);
+  if (conn.userId && !anonymous) params.set('userId', conn.userId);
+  const qs = params.toString();
+  const url = conn.base + path + (qs ? '?' + qs : '');
+  const shown = `${method} ${path}${qs ? '?' + decodeURIComponent(qs).replace(/((?:[0-9a-f]{32},){2})[0-9a-f,]+/gi, '$1...') : ''}`;
+  for (let attempt = 1; ; attempt++) {
+    if (S.stop) throw new Stopped();
+    await sleep(Math.max(0, lastRequest + GAP_MS - Date.now()));
+    lastRequest = Date.now();
+    const headers = {};
+    if (!anonymous) headers.Authorization = `MediaBrowser Token="${conn.key}"`;
+    if (body) headers['Content-Type'] = 'application/json';
+    const started = performance.now();
+    let res, text;
+    try {
+      res = await fetch(url, {method, headers, body: body && JSON.stringify(body),
+        cache: 'no-store', signal: AbortSignal.timeout(300000)});
+      text = await res.text();
+    } catch (e) {
+      log('NET', `${shown} -> ${e.name}: ${e.message}`);
+      if (PREVIEW || e.name === 'DataCloneError') throw new Error(PREVIEW_HELP);
+      const why = e.name === 'TimeoutError' ? 'The server took more than 5 minutes to answer.' : await explainNetworkError(conn.base);
+      log('NET', why);
+      throw new Error(why);
+    }
+    const took = Math.round(performance.now() - started);
+    log('HTTP', `${shown} -> ${res.status} ${took}ms ${text.length}b`);
+    if (res.status === 429 && attempt < 6) {
+      const wait = Number(res.headers.get('Retry-After')) || 10;
+      status(`The server asked us to slow down. Waiting ${wait}s...`);
+      await sleep(wait * 1000);
+      continue;
+    }
+    if (!res.ok) {
+      log('BODY', text.slice(0, 500));
+      const hint = res.status === 401 || res.status === 403 ? ' Check the API key.'
+        : res.status === 404 ? ' Check the server address, and that the Jellyfin API is turned on.' : '';
+      const err = new Error(`Server answered ${res.status} to ${method} ${path}.${hint}`);
+      err.status = res.status;
+      throw err;
+    }
+    if ($('verbose').checked && !path.startsWith('/Users') && !query.IncludeItemTypes) log('BODY', text.slice(0, 500));
+    if (!text) return null;
+    try { return JSON.parse(text); }
+    catch { log('BODY', text.slice(0, 500)); throw new Error('The server sent something that is not JSON. Check the address points at AIOStreams.'); }
+  }
+}
+
+/* ---------- interface ---------- */
+function status(text, cls = '') {
+  $('status').textContent = scrubKey(text);
+  $('status').className = cls;
+}
+const scrubKey = t => [S.conn && S.conn.key, ...S.mdbSecrets.map(x => x[0])]
+  .reduce((out, key) => key ? out.split(key).join('<key>') : out, String(t));
+function el(tag, props = {}, ...kids) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids);
+  return node;
+}
+
+function refresh() {
+  const ready = !S.busy && S.conn && S.rows.length;
+  $('check').disabled = !ready;
+  $('build').disabled = !ready;
+  $('connect').disabled = S.busy;
+  for (const id of ['file', 'mdbUrl', 'mdbKey', 'mdbLoad']) $(id).disabled = S.busy;
+  for (const id of ['profile', 'target', 'name']) $(id).disabled = S.busy;
+  $('rows').inert = S.busy;
+  $('inspectBtn').disabled = S.busy || !S.conn;
+  $('stop').hidden = !S.busy;
+  $('restore').hidden = !S.previous;
+  $('restore').disabled = S.busy;
+}
+
+function renderRows() {
+  const only = $('onlyFlagged').checked;
+  const body = $('rows');
+  body.replaceChildren();
+  for (const row of S.rows) {
+    const notes = [...row.flags.map(f => el('span', {className: 'flag'}, f)),
+      ...row.problems.map(f => el('span', {className: 'flag bad'}, f))];
+    if (only && !notes.length) continue;
+    const box = el('input', {type: 'checkbox', checked: row.on, disabled: row.kind === 'none'});
+    box.setAttribute('aria-label', 'Include ' + row.title);
+    box.onchange = () => { row.on = box.checked; summarise(); };
+    let pick;
+    if (row.kind === 'show') {
+      pick = el('input', {type: 'text', value: row.selection});
+      pick.setAttribute('aria-label', 'Selection for ' + row.title);
+      pick.onchange = () => {
+        row.selection = pick.value;
+        row.problems = [];
+        try { readSelection(row.selection); } catch (e) { row.problems = [e.message]; }
+        renderRows();
+      };
+    } else pick = el('span', {className: 'dim'}, row.kind === 'movie' ? 'movie' : '');
+    body.append(el('tr', {}, el('td', {}, box), el('td', {}, row.pos),
+      el('td', {}, row.title, el('div', {className: 'dim'}, row.type), ...notes),
+      el('td', {className: 'dim'}, row.note), el('td', {}, pick)));
+  }
+  summarise();
+}
+
+function summarise() {
+  const on = S.rows.filter(r => r.on);
+  const flagged = S.rows.filter(r => r.flags.length || r.problems.length).length;
+  $('summary').textContent = `${S.rows.length} rows, ${on.filter(r => r.kind === 'movie').length} movies and specials, ` +
+    `${on.filter(r => r.kind === 'show').length} show selections, ${flagged} with a warning.`;
+}
+
+async function run(label, job) {
+  S.busy = true; S.stop = false; refresh();
+  log('STEP', label);
+  try { await job(); }
+  catch (e) {
+    log('ERROR', e.stack || e.message);
+    status(e.message, 'err');
+    if (!(e instanceof Stopped)) $('debug').open = true;
+  }
+  S.busy = false; S.stop = false; refresh();
+}
+
+function showRows(rows, source) {
+  S.rows = rows; S.source = source;
+  $('previewBox').hidden = !rows.length;
+  renderRows(); refresh();
+}
+function suggestName(name) {
+  $('name').value = name.slice(0, 200);
+  $('name').oninput();
+}
+$('file').onchange = async () => {
+  const file = $('file').files[0];
+  if (!file) return;
+  showRows([], 'none');
+  try {
+    const rows = readList(await file.text());
+    log('STEP', `Read CSV: ${rows.length} rows, ${rows.filter(r => r.flags.length).length} with warnings`);
+    status('');
+    showRows(rows, 'IMDb CSV');
+    suggestName($('name').dataset.default);
+  } catch (e) { log('ERROR', e.message); status(e.message, 'err'); }
+};
+$('mdbLoad').onclick = () => run('Load MDBList', async () => {
+  const key = $('mdbKey').value.trim();
+  if (!key) throw new Error('Enter your MDBList API key.');
+  S.mdbSecrets = [[key, '<mdblist-key>']];
+  showRows([], 'none');
+  $('file').value = '';
+  const list = await readMdbList($('mdbUrl').value, key);
+  showRows(list.rows, 'MDBList');
+  suggestName(list.name);
+  status(`Loaded "${list.name}": ${list.rows.length} entries.` +
+    (list.expected && list.expected !== list.rows.length ? ` MDBList says it has ${list.expected}, so check the end of the list.` : ''),
+    list.expected && list.expected !== list.rows.length ? '' : 'good');
+});
+$('onlyFlagged').onchange = renderRows;
+$('stop').onclick = () => { S.stop = true; status('Stopping after the current request...'); };
+
+function disconnect() {
+  S.conn = null; S.previous = null;
+  $('after').hidden = true; refresh();
+}
+$('server').oninput = disconnect;
+$('key').oninput = disconnect;
+
+$('connect').onclick = () => run('Connect', async () => {
+  disconnect();
+  const conn = {base: baseUrl($('server').value), key: $('key').value.trim(), userId: ''};
+  if (!conn.key) throw new Error('Enter your API key.');
+  const u = new URL(conn.base);
+  S.secrets = [[conn.key, '<key>'], [conn.base, '<server>'], [u.host, '<host>'], [u.hostname, '<host>']];
+  status('Connecting...');
+  const info = await call('GET', '/System/Info/Public', {anonymous: true, conn});
+  conn.info = `${info.ProductName || '?'} ${info.Version || '?'}`;
+  log('INFO', `Server: ${conn.info}`);
+  const users = await call('GET', '/Users', {conn});
+  $('profile').replaceChildren(el('option', {value: ''}, 'Main profile'),
+    ...users.slice(1).map(x => el('option', {value: x.Id}, x.Name)));
+  S.conn = conn;
+  await loadPlaylists();
+  $('after').hidden = false;
+  status(`Connected. ${conn.info}.`, 'good');
+});
+
+async function loadPlaylists(select) {
+  const found = await call('GET', '/Items', {query: {IncludeItemTypes: 'Playlist'}});
+  S.playlists = found.Items.map(p => ({id: p.Id, name: p.Name}));
+  $('target').replaceChildren(el('option', {value: ''}, 'Create a new playlist'),
+    ...S.playlists.map(p => el('option', {value: p.id}, `Update "${p.name}"`)));
+  const same = S.playlists.filter(p => p.name === $('name').value.trim());
+  $('target').value = select || (same.length === 1 ? same[0].id : '');
+}
+$('profile').onchange = () => run('Change profile', async () => {
+  S.conn.userId = $('profile').value; S.previous = null;
+  await loadPlaylists();
+});
+$('name').oninput = () => {
+  if (!S.conn) return;
+  const same = (S.playlists || []).filter(p => p.name === $('name').value.trim());
+  $('target').value = same.length === 1 ? same[0].id : '';
+};
+
+/* ---------- resolve: read-only ---------- */
+async function episodesOf(tt, cache) {
+  if (!cache.has(tt)) {
+    const r = await call('GET', `/Shows/${itemId('series', tt)}/Episodes`, {query: {Fields: 'ProviderIds'}});
+    cache.set(tt, r.Items.map(e => ({id: e.Id, name: e.Name || '', s: e.ParentIndexNumber, e: e.IndexNumber,
+      unaired: e.LocationType === 'Virtual' || Date.parse(e.PremiereDate) > Date.now()})));
+  }
+  return cache.get(tt);
+}
+
+function pickEpisodes(all, wanted) {
+  const ids = [], problems = [];
+  if (!wanted) {
+    ids.push(...all.filter(x => x.s > 0 && !x.unaired).sort((a, b) => a.s - b.s || a.e - b.e).map(x => x.id));
+    if (!ids.length) problems.push('No aired episodes found');
+    return {ids, problems};
+  }
+  for (const {season, first, last} of wanted) {
+    const inSeason = all.filter(x => x.s === season).sort((a, b) => a.e - b.e);
+    if (!inSeason.length) { problems.push(`Season ${season} is not in your server's metadata`); continue; }
+    const numbers = first === undefined ? inSeason.map(x => x.e)
+      : Array.from({length: last - first + 1}, (_, i) => first + i);
+    const missing = [], unaired = [];
+    for (const n of numbers) {
+      const ep = inSeason.find(x => x.e === n);
+      if (!ep) missing.push(n);
+      else if (ep.unaired) unaired.push(n);
+      else ids.push(ep.id);
+    }
+    if (missing.length) problems.push(`Season ${season}: episode ${missing.join(', ')} not found`);
+    if (unaired.length) problems.push(`Season ${season}: episode ${unaired.join(', ')} not aired yet`);
+  }
+  return {ids, problems};
+}
+
+/* MDBList numbers episodes as TMDB does, which is not always how your server does. */
+function titleMismatch(all, expect) {
+  const plain = t => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const want = plain(expect.title);
+  const have = all.find(x => x.s === expect.season && x.e === expect.episode);
+  if (!want || !have || !have.name || /^episode\d+$/.test(want) || /^episode\d+$/.test(plain(have.name)) || plain(have.name) === want) return '';
+  const other = all.filter(x => plain(x.name) === want);
+  return `Check this one: your server calls S${expect.season}E${expect.episode} "${have.name}"` +
+    (other.length === 1 ? `, and has "${expect.title}" at ${other[0].s}:${other[0].e}` : '');
+}
+
+async function resolveAll() {
+  const rows = S.rows.filter(r => r.on);
+  if (!rows.length) throw new Error('No rows are selected.');
+  for (const row of S.rows) { row.problems = []; row.ids = []; }
+  for (const row of rows.filter(r => r.kind === 'show')) {
+    try { row.wanted = readSelection(row.selection); }
+    catch (e) { row.problems = [e.message]; renderRows(); throw new Error(`Row ${row.pos} (${row.title}): ${e.message}`); }
+  }
+  const cache = new Map();
+  const shows = [...new Set(rows.filter(r => r.kind === 'show').map(r => r.tt))];
+  for (const [i, tt] of shows.entries()) {
+    status(`Reading episode lists: ${i + 1} of ${shows.length}`);
+    await episodesOf(tt, cache);
+  }
+  const movies = rows.filter(r => r.kind === 'movie');
+  const known = new Set();
+  for (let i = 0; i < movies.length; i += CHUNK) {
+    status(`Checking movies: ${Math.min(i + CHUNK, movies.length)} of ${movies.length}`);
+    const ids = movies.slice(i, i + CHUNK).map(r => itemId('movie', r.tt));
+    const r = await call('GET', '/Items', {query: {Ids: ids.join(','), Fields: 'ProviderIds'}});
+    for (const item of r.Items) known.add(item.Id);
+  }
+  const seen = new Set();
+  for (const row of rows) {
+    let ids;
+    if (row.kind === 'movie') {
+      const id = itemId('movie', row.tt);
+      ids = [id];
+      if (!known.has(id)) row.problems.push("No metadata on your server. It will be added but may not show");
+    } else {
+      const picked = pickEpisodes(cache.get(row.tt), row.wanted);
+      ids = picked.ids;
+      row.problems.push(...(cache.get(row.tt).length ? picked.problems : ['Your server has no episode list for this show']));
+      const unchanged = row.expect && row.selection === `${row.expect.season}:${row.expect.episode}`;
+      const mismatch = unchanged && titleMismatch(cache.get(row.tt), row.expect);
+      if (mismatch) row.problems.push(mismatch);
+    }
+    row.ids = ids.filter(id => !seen.has(id) && seen.add(id));
+    const repeats = ids.length - row.ids.length;
+    if (repeats) row.problems.push(`${repeats} already listed higher up, so not repeated`);
+  }
+  const plan = {ids: rows.flatMap(r => r.ids), problemRows: rows.filter(r => r.problems.length).length};
+  for (const r of rows.filter(r => r.problems.length)) log('ROW', `${r.pos} ${r.tt} [${r.selection}]: ${r.problems.join('; ')}`);
+  log('INFO', `Resolved ${plan.ids.length} items, ${plan.problemRows} rows with problems`);
+  renderRows();
+  if (!plan.ids.length) throw new Error('Nothing on this list was found on your server.');
+  if (plan.ids.length > LIMIT)
+    throw new Error(`This comes to ${plan.ids.length} items and a playlist holds ${LIMIT}. Untick some rows and try again.`);
+  return plan;
+}
+
+const planText = p => `${p.ids.length} items ready.` +
+  (p.problemRows ? ` Rows with problems: ${p.problemRows}, marked in red in the table above.` : ' No problems found.');
+
+$('check').onclick = () => run('Check', async () => {
+  const plan = await resolveAll();
+  status(planText(plan) + ' Nothing was changed.', plan.problemRows ? '' : 'good');
+});
+
+/* ---------- write ---------- */
+const itemsIn = async id => (await call('GET', `/Playlists/${id}`)).ItemIds;
+const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+function compare(got, want) {
+  if (sameList(got, want)) return;
+  const at = want.findIndex((x, i) => got[i] !== x);
+  log('ERROR', `Mismatch: expected ${want.length}, got ${got.length}, first difference at ${at < 0 ? want.length : at}`);
+  throw new Error(`The playlist saved ${got.length} items where ${want.length} were expected, or in a different order. ` +
+    'Copy the debug report to find out why.');
+}
+
+async function createPlaylist(name, ids) {
+  const {Id} = await call('POST', '/Playlists', {body: {Name: name}});
+  let saved = false;
+  try {
+    status('Testing with one item...');
+    await call('POST', `/Playlists/${Id}/Items`, {query: {ids: ids[0]}});
+    compare(await itemsIn(Id), ids.slice(0, 1));
+    saved = true;
+    for (let i = 1; i < ids.length; i += CHUNK) {
+      status(`Adding: ${Math.min(i + CHUNK, ids.length)} of ${ids.length}`);
+      await call('POST', `/Playlists/${Id}/Items`, {query: {ids: ids.slice(i, i + CHUNK).join(',')}});
+    }
+    compare(await itemsIn(Id), ids);
+  } catch (e) {
+    if (!saved) {
+      S.stop = false;
+      await call('DELETE', `/Items/${Id}`).catch(x => log('ERROR', `Cleanup failed: ${x.message}`));
+    } else e.message += ` The partly filled playlist "${name}" was left on your server.`;
+    throw e;
+  }
+  return Id;
+}
+
+$('build').onclick = () => run('Build', async () => {
+  const plan = await resolveAll();
+  const target = $('target').value;
+  const name = $('name').value.trim();
+  if (target) {
+    const before = await itemsIn(target);
+    const label = S.playlists.find(p => p.id === target).name;
+    const ok = confirm(`Replace everything in "${label}"?\n\nNow: ${before.length} items\nAfter: ${plan.ids.length} items` +
+      (plan.problemRows ? `\n\nRows with problems: ${plan.problemRows}.` : ''));
+    if (!ok) { status('Cancelled. Nothing was changed.'); return; }
+    S.previous = {id: target, ids: before, userId: S.conn.userId};
+    status('Updating...');
+    await call('POST', `/Playlists/${target}`, {body: {Ids: plan.ids}});
+    compare(await itemsIn(target), plan.ids);
+    status(`Updated "${label}". ${planText(plan)}`, 'good');
+  } else {
+    if (!name) throw new Error('Give the playlist a name.');
+    if (S.playlists.some(p => p.name === name) && !confirm(`You already have "${name}". Create a second one?`)) {
+      status('Cancelled. Nothing was changed.'); return;
+    }
+    const id = await createPlaylist(name, plan.ids);
+    await loadPlaylists(id);
+    status(`Created "${name}" and checked its order. ${planText(plan)}`, 'good');
+  }
+});
+
+$('restore').onclick = () => run('Restore', async () => {
+  const {id, ids} = S.previous;
+  await call('POST', `/Playlists/${id}`, {body: {Ids: ids}});
+  compare(await itemsIn(id), ids);
+  S.previous = null;
+  status(`Put back the previous ${ids.length} items.`, 'good');
+});
+
+/* ---------- debugger ---------- */
+$('inspectBtn').onclick = () => run('Look up', async () => {
+  const tt = $('inspect').value.trim().toLowerCase();
+  if (!/^(tt|tmdb:)\d+$/.test(tt)) throw new Error('Enter a tt number like tt2364582, or tmdb:1403.');
+  const movie = await call('GET', '/Items', {query: {Ids: itemId('movie', tt), Fields: 'ProviderIds'}});
+  const episodes = await episodesOf(tt, new Map());
+  log('LOOK', `${tt} movie ID ${itemId('movie', tt)}: ${movie.Items.length ? `found "${movie.Items[0].Name}"` : 'not found'}`);
+  log('LOOK', `${tt} series ID ${itemId('series', tt)}: ${episodes.length} episodes`);
+  for (const s of [...new Set(episodes.map(x => x.s))].sort((a, b) => a - b)) {
+    const eps = episodes.filter(x => x.s === s);
+    log('LOOK', `  season ${s}: ${eps.map(x => x.e + (x.unaired ? '(unaired)' : '')).join(' ')}`);
+  }
+  status('Look-up written to the debug log.');
+});
+
+function report() {
+  const lines = [
+    `List to AIOStreams ${VERSION}, ${new Date().toISOString()}`,
+    `List source: ${S.source}`,
+    `Browser: ${navigator.userAgent}`,
+    `Page: ${location.protocol}  Server scheme: ${S.conn ? new URL(S.conn.base).protocol : 'not connected'}`,
+    `Server: ${S.conn ? S.conn.info : 'not connected'}  Non-main profile: ${S.conn && S.conn.userId ? 'yes' : 'no'}`,
+    '', '== Rows (pos | tt | type | selection | items | note | warnings and problems) ==',
+    ...S.rows.map(r => [r.pos, r.tt, r.type, r.on ? r.selection : 'left out', r.ids.length,
+      JSON.stringify(r.note), [...r.flags, ...r.problems].join('; ')].join(' | ')),
+    '', '== Log ==', ...S.log,
+  ];
+  return scrub(lines.join('\n'));
+}
+$('copy').onclick = async () => {
+  const text = report();
+  try { await navigator.clipboard.writeText(text); status('Report copied.', 'good'); }
+  catch {
+    $('log').textContent = text;
+    getSelection().selectAllChildren($('log'));
+    status('Could not copy automatically. The report is selected below, so copy it from there.');
+  }
+};
+$('save').onclick = () => {
+  const a = el('a', {href: URL.createObjectURL(new Blob([report()], {type: 'text/plain'})), download: 'debug-report.txt'});
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+log('INFO', `Version ${VERSION} loaded`);
+if (PREVIEW) {
+  $('previewWarning').textContent = PREVIEW_HELP;
+  $('previewWarning').hidden = false;
+  log('WARN', 'Running in a preview, not a normal browser page');
+}
+refresh();
+</script>
+</body>
+</html>

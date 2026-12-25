@@ -1,1 +1,65 @@
-# List-to-AIOStreams-playlist
+# List to AIOStreams playlist
+
+Turns an MDBList or IMDb list into a playlist on your own AIOStreams server, in
+list order, including individual seasons and episodes.
+
+It is one HTML file with no backend. Your browser talks directly to your server
+and to MDBList.
+
+**Status: early.** MDBList and IMDb imports have both worked on a real AIOStreams
+server. That is one setup so far, so please report problems.
+
+## Use
+
+1. Download `index.html` to a computer and open it in a browser such as Chrome or
+   Safari. A preview inside an app or on GitHub will not run it.
+2. Load a list, one of two ways:
+   - **MDBList:** paste the list link and your free MDBList API key, then
+     **Load list**.
+   - **IMDb:** open your list, choose **Export**, and pick the CSV.
+3. Check the preview.
+4. Enter your server address and Jellyfin API key, then **Connect**.
+5. **Check against server** (reads only), then **Create or update playlist**.
+
+If your server is on plain `http://` (not localhost), open the downloaded file
+rather than a copy hosted on `https://`; browsers block that combination.
+
+## MDBList lists
+
+Movies, shows, seasons and episodes are read in list rank order. A show adds
+every aired episode unless you change its selection in the preview.
+
+- MDBList numbers episodes as TMDB does. Where your server's episode title
+  differs from the list's, the row is flagged so you can correct the number.
+- Seasons and episodes name their show only by TMDB number, so the tool asks
+  MDBList once per show for the IMDb number. This counts against your daily
+  API limit.
+- External lists (other sites' lists added to MDBList) are not supported.
+
+## Picking seasons and episodes on IMDb
+
+Write it in the list item's description on IMDb.
+
+| Note | Adds |
+| --- | --- |
+| `Season 2` | all of season 2 |
+| `Seasons 1-3` | seasons 1, 2 and 3 |
+| `Season 1 Ep. 1-7` | episodes 1 to 7 |
+| `Season 1 Ep. 2, 4, 6-8` | those episodes |
+| `Season 1 Ep. 17-22 Season 2 Ep. 1-2` | both, in that order |
+| no season mentioned | every aired episode, no specials |
+
+Other text is ignored. Rows that were hard to read are flagged in the preview,
+where you can correct the selection.
+
+## Limits
+
+- A playlist holds 1,000 items, and each item appears once.
+- Single TV episodes in an **IMDb** list are not supported (MDBList ones are).
+- It relies on the AIOStreams item ID format, which is internal and could change.
+
+## Something went wrong?
+
+Open **Debugger** at the bottom of the page and use **Copy report**. It removes
+your API keys, server address and profile names, but includes your list's titles
+and notes, so read it before posting.
