@@ -100,9 +100,15 @@ progress{width:100%;margin-top:12px;accent-color:var(--acc)}
 <h2>3. Your server</h2>
 <div class="row">
 <div><label for="server">Server address</label><input type="text" id="server" placeholder="https://your-host" autocomplete="off"></div>
-<div><label for="key">Jellyfin API key</label><input type="password" id="key" autocomplete="off"></div>
+<div><label for="key">Jellyfin API key (AIOStreams)</label><input type="password" id="key" autocomplete="off"></div>
 </div>
 <button id="connect">Connect</button>
+<button id="quick" class="alt">Sign in with Quick Connect</button>
+<p class="dim">Using AIOMetadata? You don't need a key. Paste its Jellyfin server address (it ends in <code>/jellyfin/</code> and your ID), then use Quick Connect.</p>
+<div id="quickBox" hidden>
+<p>In AIOMetadata's configuration page, open <strong>Jellyfin</strong>, pick who it's for under <strong>Quick Connect</strong>, and enter this code:</p>
+<p id="quickCode" style="font:600 32px/1.2 ui-monospace,monospace;letter-spacing:4px"></p>
+</div>
 <div id="after" hidden>
 <div class="row">
 <div><label for="profile">Profile</label><select id="profile"></select></div>
@@ -140,7 +146,7 @@ progress{width:100%;margin-top:12px;accent-color:var(--acc)}
 
 <script>
 'use strict';
-const VERSION = '0.3.1';
+const VERSION = '0.4.0';
 const PREVIEW = !['http:', 'https:', 'file:'].includes(location.protocol);
 const PREVIEW_HELP = 'This is a preview inside an app, which blocks connections. Save the file and open it in a browser such as Safari or Chrome.';
 const LIMIT = 1000, CHUNK = 40, GAP_MS = 130, MDB_MAX = 10000, CACHE_MS = 10 * 60 * 1000;
@@ -291,6 +297,8 @@ function itemId(kind, ref) {
   let n = Number(ref.slice(tmdb ? 5 : 2));
   for (let i = 8; i >= 3; i--) { b[i] = n % 256; n = Math.floor(n / 256); }
   b.fill(0xff, 9, 13);
+  // AIOMetadata uses the same layout with a format version in the next byte
+  if (S.conn && S.conn.quick) b[13] = 1;
   return [...b].map(x => x.toString(16).padStart(2, '0')).join('');
 }
 
@@ -494,6 +502,8 @@ async function explainNetworkError(base) {
   }
 }
 
+const DASHED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 async function call(method, path, {query = {}, body, anonymous = false, conn = S.conn} = {}) {
   const params = new URLSearchParams(query);
   if (conn.userId && !anonymous) params.set('userId', conn.userId);
@@ -506,6 +516,7 @@ async function call(method, path, {query = {}, body, anonymous = false, conn = S
     lastRequest = Date.now();
     const headers = {};
     if (!anonymous) headers.Authorization = `MediaBrowser Token="${conn.key}"`;
+    else if (conn.client) headers.Authorization = conn.client;
     if (body) headers['Content-Type'] = 'application/json';
     const started = performance.now();
     let res, text;
@@ -530,16 +541,17 @@ async function call(method, path, {query = {}, body, anonymous = false, conn = S
     }
     if (!res.ok) {
       log('BODY', text.slice(0, 500));
-      const hint = res.status === 401 || res.status === 403 ? ' Check the API key.'
+      const hint = res.status === 401 || res.status === 403 ? (conn.quick ? ' Sign in with Quick Connect again.' : ' Check the API key.')
         : res.status === 404 ? ' Check the server address, and that the Jellyfin API is turned on.' : '';
       const err = new Error(`Server answered ${res.status} to ${method} ${path}.${hint}`);
       err.status = res.status;
       throw err;
     }
-    if ($('verbose').checked && !path.startsWith('/Users') && !query.IncludeItemTypes) log('BODY', text.slice(0, 500));
+    if ($('verbose').checked && !path.startsWith('/Users') && !path.startsWith('/QuickConnect') && !query.IncludeItemTypes) log('BODY', text.slice(0, 500));
     if (!text) return null;
-    try { return JSON.parse(text); }
-    catch { log('BODY', text.slice(0, 500)); throw new Error('The server sent something that is not JSON. Check the address points at AIOStreams.'); }
+    // AIOMetadata writes IDs with dashes; keep them in the plain form the rest of the page compares
+    try { return JSON.parse(text, (k, v) => conn.quick && typeof v === 'string' && DASHED.test(v) ? v.replace(/-/g, '') : v); }
+    catch { log('BODY', text.slice(0, 500)); throw new Error('The server sent something that is not JSON. Check the address points at your Jellyfin server.'); }
   }
 }
 
@@ -566,7 +578,8 @@ function refresh() {
   $('check').disabled = !ready;
   $('build').disabled = !ready;
   $('connect').disabled = S.busy;
-  for (const id of ['file', 'mdbUrl', 'mdbKey', 'mdbLoad']) $(id).disabled = S.busy;
+  $('quick').disabled = S.busy;
+  for (const id of ['file', 'mdbUrl', 'mdbKey', 'mdbLoad', 'server', 'key']) $(id).disabled = S.busy;
   for (const id of ['profile', 'target', 'name', 'allOn', 'allOff']) $(id).disabled = S.busy;
   $('rows').inert = S.busy;
   $('inspectBtn').disabled = S.busy || !S.conn;
@@ -707,30 +720,92 @@ for (const [fields, button] of [[['mdbUrl', 'mdbKey'], 'mdbLoad'], [['server', '
 window.addEventListener('beforeunload', e => { if (S.busy) { e.preventDefault(); e.returnValue = ''; } });
 $('stop').onclick = () => { S.stop = true; status('Stopping after the current request...'); };
 
+/* A Quick Connect sign-in is ended when it is dropped, so it is not left open on the server. */
+function signOut(conn) {
+  if (!conn || !conn.quick || !conn.key) return;
+  fetch(conn.base + '/Sessions/Logout', {method: 'POST', headers: {Authorization: `MediaBrowser Token="${conn.key}"`},
+    keepalive: true}).catch(() => {});
+}
+window.addEventListener('pagehide', () => { if (S.conn && S.conn.quick) disconnect(); });
+
 function disconnect() {
+  signOut(S.conn);
   S.conn = null; S.previous = null; S.cache.clear();
   $('after').hidden = true; refresh();
 }
 $('server').oninput = disconnect;
 $('key').oninput = disconnect;
 
-$('connect').onclick = () => run('Connect', async () => {
-  disconnect();
-  const conn = {base: baseUrl($('server').value), key: $('key').value.trim(), userId: ''};
-  if (!conn.key) throw new Error('Enter your API key.');
+function newConnection() {
+  const conn = {base: baseUrl($('server').value), key: '', userId: ''};
   const u = new URL(conn.base);
-  S.secrets = [[conn.key, '<key>'], [conn.base, '<server>'], [u.host, '<host>'], [u.hostname, '<host>']];
+  S.secrets = [[conn.base, '<server>'], [u.host, '<host>'], [u.hostname, '<host>']];
+  const id = /\/jellyfin\/([^/]+)$/i.exec(u.pathname);
+  if (id) S.secrets.push([id[1], '<user-id>']);
+  return conn;
+}
+
+async function finishConnect(conn, user) {
   status('Connecting...');
   const info = await call('GET', '/System/Info/Public', {anonymous: true, conn});
   conn.info = `${info.ProductName || '?'} ${info.Version || '?'}`;
   log('INFO', `Server: ${conn.info}`);
-  const users = await call('GET', '/Users', {conn});
-  $('profile').replaceChildren(el('option', {value: ''}, 'Main profile'),
-    ...users.slice(1).map(x => el('option', {value: x.Id}, x.Name)));
+  if (user) {
+    // Quick Connect signs in as one person, chosen when the code was approved
+    $('profile').replaceChildren(el('option', {value: ''}, user));
+  } else {
+    const users = await call('GET', '/Users', {conn});
+    $('profile').replaceChildren(el('option', {value: ''}, 'Main profile'),
+      ...users.slice(1).map(x => el('option', {value: x.Id}, x.Name)));
+  }
   S.conn = conn;
   await loadPlaylists();
   $('after').hidden = false;
-  status(`Connected. ${conn.info}.`, 'good');
+  status(user ? `Signed in as ${user}. ${conn.info}.` : `Connected. ${conn.info}.`, 'good');
+}
+
+$('connect').onclick = () => run('Connect', async () => {
+  disconnect();
+  const conn = newConnection();
+  conn.key = $('key').value.trim();
+  if (!conn.key) throw new Error('Enter your API key.');
+  S.secrets.unshift([conn.key, '<key>']);
+  await finishConnect(conn);
+});
+
+const QUICK_POLL_MS = 3000, QUICK_WAIT_MS = 10 * 60 * 1000;
+$('quick').onclick = () => run('Quick Connect', async () => {
+  disconnect();
+  const conn = newConnection();
+  if (!/\/jellyfin\/[^/]+$/i.test(new URL(conn.base).pathname))
+    throw new Error('Quick Connect is for AIOMetadata. Paste its Jellyfin server address, like https://your-host/jellyfin/your-id');
+  const device = Math.random().toString(36).slice(2, 12);
+  conn.client = `MediaBrowser Client="List to AIOStreams", Device="Browser", DeviceId="${device}", Version="${VERSION}"`;
+  status('Asking the server for a code...');
+  const request = await call('POST', '/QuickConnect/Initiate', {anonymous: true, conn});
+  if (!request || !request.Code || !request.Secret) throw new Error('The server did not give a Quick Connect code.');
+  S.secrets.unshift([request.Secret, '<secret>']);
+  $('quickCode').textContent = request.Code;
+  $('quickBox').hidden = false;
+  try {
+    status('Waiting for you to approve the code...');
+    const until = Date.now() + QUICK_WAIT_MS;
+    for (;;) {
+      await pause(QUICK_POLL_MS);
+      let state;
+      try { state = await call('GET', '/QuickConnect/Connect', {anonymous: true, conn, query: {secret: request.Secret}}); }
+      catch (e) { if (e.status === 404) throw new Error('The code expired. Press Sign in with Quick Connect for a new one.'); throw e; }
+      if (state.Authenticated) break;
+      if (Date.now() > until) throw new Error('The code was not approved in time. Press Sign in with Quick Connect for a new one.');
+    }
+    const session = await call('POST', '/Users/AuthenticateWithQuickConnect', {anonymous: true, conn, body: {Secret: request.Secret}});
+    conn.key = session.AccessToken;
+    conn.quick = true;
+    S.secrets.unshift([conn.key, '<token>']);
+    await finishConnect(conn, session.User.Name);
+  } finally {
+    $('quickBox').hidden = true;
+  }
 });
 
 async function loadPlaylists(select) {
@@ -837,7 +912,7 @@ async function resolveAll() {
     progress('Checking movies', Math.min(i + CHUNK, movies.length), movies.length);
     const ids = movies.slice(i, i + CHUNK).map(r => itemId('movie', r.tt));
     const r = await call('GET', '/Items', {query: {Ids: ids.join(','), Fields: 'ProviderIds'}});
-    for (const item of r.Items) known.add(item.Id);
+    for (const item of r.Items) if (!S.conn.quick || item.Type === 'Movie') known.add(item.Id);
   }
   const seen = new Set();
   for (const row of rows) {
@@ -845,7 +920,10 @@ async function resolveAll() {
     if (row.kind === 'movie') {
       const id = itemId('movie', row.tt);
       ids = [id];
-      if (!known.has(id)) row.problems.push("No metadata on your server. It will be added but may not show");
+      if (!known.has(id)) {
+        if (S.conn.quick) { ids = []; row.problems.push("No metadata on your server, so it can't be added"); }
+        else row.problems.push("No metadata on your server. It will be added but may not show");
+      }
     } else {
       const all = episodes.get(row.tt);
       const picked = pickEpisodes(all, row.wanted);

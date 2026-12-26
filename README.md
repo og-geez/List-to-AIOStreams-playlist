@@ -1,13 +1,15 @@
 # List to AIOStreams playlist
 
-Turns an MDBList or IMDb list into a playlist on your own AIOStreams server, in
-list order, including individual seasons and episodes.
+Turns an MDBList or IMDb list into a playlist on your own AIOStreams or
+AIOMetadata server, in list order, including individual seasons and episodes.
 
 It is one HTML file with no backend. Your browser talks directly to your server
 and to MDBList.
 
 **Status: early.** MDBList and IMDb imports have both worked on a real AIOStreams
-server. That is one setup so far, so please report problems.
+server. That is one setup so far, so please report problems. AIOMetadata support
+is new: it has been tested against AIOMetadata 4.3.2's server code with made-up
+metadata, not yet on a real server.
 
 **Use it here:** https://og-geez.github.io/List-to-AIOStreams-playlist/
 
@@ -22,7 +24,13 @@ server. That is one setup so far, so please report problems.
    - **IMDb:** open your list, choose **Export**, and pick the CSV.
 3. Check the preview. You can search it, show only flagged rows, tick or untick
    what is shown, and edit which seasons and episodes a show adds.
-4. Enter your server address and Jellyfin API key, then **Connect**.
+4. Connect to your server:
+   - **AIOStreams:** enter the server address and Jellyfin API key, then
+     **Connect**.
+   - **AIOMetadata:** turn on its Jellyfin API, paste the Jellyfin server address
+     (it ends in `/jellyfin/` and your ID), then **Sign in with Quick Connect**
+     and enter the code in AIOMetadata's **Jellyfin** settings. No key or
+     password goes into this page.
 5. **Check against server** (reads only), then **Create or update playlist**.
 
 If your server is on plain `http://` (not localhost), use the downloaded file,
@@ -67,7 +75,11 @@ where you can correct the selection.
 - **Restore previous contents** puts back what an update replaced, until you
   reload the page. It does not delete playlists the tool created.
 - Single TV episodes in an **IMDb** list are not supported (MDBList ones are).
-- It relies on the AIOStreams item ID format, which is internal and could change.
+- It relies on the item ID format of AIOStreams and AIOMetadata, which is
+  internal and could change.
+- On AIOMetadata, a movie your server has no details for is left out and
+  reported. Its season and episode numbers depend on its metadata settings, so
+  check the preview.
 
 ## Something went wrong?
 

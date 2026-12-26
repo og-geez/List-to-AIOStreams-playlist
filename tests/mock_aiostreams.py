@@ -1,7 +1,8 @@
 """Stand-in for the parts of the AIOStreams Jellyfin API the page uses. All data is made up.
 
 Flags: --nocors (send no CORS headers), --throttle (answer one request with 429),
---slow (delay adding items, so Stop can be tested).
+--slow (delay adding items, so Stop can be tested), --aiometadata (Quick Connect
+sign-in, IDs written back with dashes, and unknown movies left out of playlists).
 """
 import json, re, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -9,6 +10,17 @@ from urllib.parse import parse_qs, urlparse
 
 KEY = 'test-jellyfin-key'
 PLAYLISTS, HITS, COUNT = {}, [], {'playlist': 0, 'request': 0}
+META = '--aiometadata' in sys.argv
+QUICK = {'polls': 0}
+
+
+def dashed(i):
+    return '-'.join((i[:8], i[8:12], i[12:16], i[16:20], i[20:])) if META else i
+
+
+def playable(ids):
+    ids = [i.replace('-', '') for i in ids]
+    return [i for i in ids if not (META and bytes.fromhex(i)[1] >> 4 == 1 and decode(i) in UNKNOWN_MOVIES)]
 
 # show: {season: number of episodes}
 SHOWS = {
@@ -45,7 +57,7 @@ def episodes(ref):
             if ref == 'tt9000003' and e == 3:
                 continue
             unaired = ref == 'tt9000004' and season == 2 and e > 2
-            out.append({'Id': episode_id(ref, season, e), 'Name': 'Title %d-%d' % (season, e),
+            out.append({'Id': dashed(episode_id(ref, season, e)), 'Name': 'Title %d-%d' % (season, e),
                         'ParentIndexNumber': season, 'IndexNumber': e, 'LocationType': 'FileSystem',
                         'PremiereDate': '2099-01-01T00:00:00Z' if unaired else '2020-01-01T00:00:00Z'})
     return out
@@ -85,11 +97,21 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         query = {k.lower(): v[0] for k, v in parse_qs(url.query).items()}
         path = url.path.replace('/jellyfin', '', 1)
+        if META:
+            path = path.replace('/test-user', '', 1)
         length = int(self.headers.get('Content-Length') or 0)
         body = json.loads(self.rfile.read(length)) if length else {}
 
         if path == '/System/Info/Public':
             return self.send(200, {'ProductName': 'Stand-in', 'Version': '0'})
+        if META and path == '/QuickConnect/Initiate':
+            QUICK['polls'] = 0
+            return self.send(200, {'Code': '123456', 'Secret': 'test-secret', 'Authenticated': False})
+        if META and path == '/QuickConnect/Connect':
+            QUICK['polls'] += 1          # approved on the second look
+            return self.send(200, {'Authenticated': QUICK['polls'] > 1})
+        if META and path == '/Users/AuthenticateWithQuickConnect':
+            return self.send(200, {'AccessToken': KEY, 'User': {'Id': 'a' * 32, 'Name': 'Owner'}})
         if self.headers.get('Authorization') != 'MediaBrowser Token="%s"' % KEY:
             return self.send(401, {'Message': 'no'})
         COUNT['request'] += 1
@@ -106,12 +128,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/Users':
             return self.send(200, [{'Id': 'a' * 32, 'Name': 'Owner'}, {'Id': 'b' * 32, 'Name': 'Kiddo'}])
         if path == '/Items' and query.get('includeitemtypes') == 'Playlist':
-            return self.send(200, {'Items': [{'Id': k, 'Name': v['name']} for k, v in PLAYLISTS.items()]})
+            return self.send(200, {'Items': [{'Id': dashed(k), 'Name': v['name']} for k, v in PLAYLISTS.items()]})
         if path == '/Items' and method == 'GET':
-            return self.send(200, {'Items': [{'Id': i, 'Name': 'A movie'} for i in query['ids'].split(',')
+            return self.send(200, {'Items': [{'Id': dashed(i), 'Name': 'A movie', 'Type': 'Movie'} for i in query['ids'].split(',')
                                              if decode(i) not in UNKNOWN_MOVIES]})
         if method == 'DELETE':
-            PLAYLISTS.pop(path.split('/')[-1], None)
+            PLAYLISTS.pop(path.split('/')[-1].replace('-', ''), None)
             return self.send(204)
         match = re.match(r'/Shows/(\w+)/Episodes', path)
         if match:
@@ -123,17 +145,19 @@ class Handler(BaseHTTPRequestHandler):
             COUNT['playlist'] += 1
             new_id = '%032x' % COUNT['playlist']
             PLAYLISTS[new_id] = {'name': body['Name'], 'items': []}
-            return self.send(200, {'Id': new_id})
-        match = re.match(r'/Playlists/(\w+)(/Items)?$', path)
+            return self.send(200, {'Id': dashed(new_id)})
+        match = re.match(r'/Playlists/([\w-]+?)(/Items)?$', path)
+        if match:
+            match = (None, match[1].replace('-', ''), match[2])
         if match and match[1] in PLAYLISTS:
             playlist = PLAYLISTS[match[1]]
             if match[2] and method == 'POST':
-                playlist['items'] += [i for i in query['ids'].split(',') if i not in playlist['items']]
+                playlist['items'] += [i for i in playable(query['ids'].split(',')) if i not in playlist['items']]
                 return self.send(204)
             if method == 'POST':
-                playlist['items'] = list(dict.fromkeys(body['Ids']))[:1000]
+                playlist['items'] = list(dict.fromkeys(playable(body['Ids'])))[:1000]
                 return self.send(204)
-            return self.send(200, {'ItemIds': playlist['items']})
+            return self.send(200, {'ItemIds': [dashed(i) for i in playlist['items']]})
         self.send(404, {'Message': 'unknown'})
 
 
