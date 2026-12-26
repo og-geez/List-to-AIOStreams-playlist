@@ -37,6 +37,9 @@ run(async () => {
   ok(rows.join('\n') === expected.join('\n'), 'every kind, in rank order, across pages');
   if (rows.join('\n') !== expected.join('\n')) console.log(rows);
   ok(await page.inputValue('#name') === 'Mixed test list', 'playlist named after the list');
+  const kept = await page.evaluate(() => ({link: saved.mdbUrl, all: JSON.stringify({...localStorage})}));
+  ok(kept.link === 'https://mdblist.com/lists/me/mixed' && !kept.all.includes(MDB_KEY),
+    'the list link is remembered tidied up, without the key');
 
   await t.connect(server.url);
   s = await t.click('#check');
@@ -46,6 +49,10 @@ run(async () => {
   ok(/^Created "Mixed test list"/.test(s), s);
   const wanted = await page.evaluate(() => S.rows.flatMap(r => r.ids).join());
   ok((await t.playlists())[0].ids.join() === wanted, 'saved in list order');
+  await page.evaluate(() => rememberName('Renamed'));
+  await load('mdblist.com/lists/me/mixed');
+  ok(await page.inputValue('#name') === 'Renamed', 'the same link gets the name used last time');
+  await page.evaluate(() => { document.querySelector('#name').value = 'Mixed test list'; document.querySelector('#name').oninput(); });
 
   const report = await page.evaluate(() => report());
   for (const secret of [MDB_KEY, KEY, server.url, 'page-mdblist'])

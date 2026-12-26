@@ -37,6 +37,7 @@ td input[type=text]{min-width:110px;padding:4px 6px}
 .seg input:checked+span{background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line);font-weight:600}
 .seg input:focus-visible+span{outline:2px solid var(--acc)}
 .seg input:disabled+span{opacity:.45;cursor:default}
+button.link{background:none;border:0;padding:0;margin:0;color:var(--acc);font:inherit;text-decoration:underline;cursor:pointer}
 .badge{color:var(--ok);font-size:13px;font-weight:400;margin-left:8px}
 input[type=file]{max-width:100%;font:inherit;margin:6px 0}
 details>table{margin-top:6px}
@@ -63,6 +64,7 @@ progress{width:100%;margin-top:12px;accent-color:var(--acc)}
 <h1>List to AIOStreams playlist <span class="dim" id="version"></span></h1>
 <p>Turn an IMDb or MDBList list into a playlist on your AIOStreams or AIOMetadata server.</p>
 <p class="dim">Runs in your browser. Keys and sign-ins are never saved.</p>
+<p class="dim" id="remembered" hidden>This browser remembers your last server address, list and playlist name. <button id="forget" class="link">Forget them</button></p>
 
 <p id="previewWarning" class="flag bad" hidden></p>
 
@@ -178,7 +180,7 @@ progress{width:100%;margin-top:12px;accent-color:var(--acc)}
 
 <script>
 'use strict';
-const VERSION = '0.7.0';
+const VERSION = '0.8.0';
 const PREVIEW = !['http:', 'https:', 'file:'].includes(location.protocol);
 const PREVIEW_HELP = 'This is a preview inside an app, which blocks connections. Save the file and open it in a browser such as Safari or Chrome.';
 const LIMIT = 1000, CHUNK = 40, GAP_MS = 130, MDB_MAX = 10000, CACHE_MS = 10 * 60 * 1000, PARALLEL = 4;
@@ -632,7 +634,7 @@ function refresh() {
   $('stop').hidden = !S.busy;
   $('restore').hidden = !S.previous;
   $('restore').disabled = S.busy;
-  for (const id of ['srcImdb', 'srcMdb', 'byQuick', 'byKey']) $(id).disabled = S.busy;
+  for (const id of ['srcImdb', 'srcMdb', 'byQuick', 'byKey', 'forget']) $(id).disabled = S.busy;
   $('connBadge').hidden = !S.conn;
   $('profileField').hidden = $('profile').options.length < 2;
   const missing = [!S.rows.length && 'load a list (step 1)', !S.conn && 'connect to your server (step 3)'].filter(Boolean);
@@ -774,7 +776,8 @@ $('file').onchange = async () => {
     log('STEP', `Read CSV: ${rows.length} rows, ${rows.filter(r => r.flags.length).length} with warnings`);
     status('');
     showRows(rows, 'IMDb CSV');
-    suggestName($('name').dataset.default);
+    suggestName(nameForCsv() || $('name').dataset.default);
+    remember({source: 'imdb'});
   } catch (e) { log('ERROR', e.message); status(e.message, 'err'); }
 };
 $('mdbLoad').onclick = () => run('Load MDBList', async () => {
@@ -785,7 +788,12 @@ $('mdbLoad').onclick = () => run('Load MDBList', async () => {
   $('file').value = '';
   const list = await readMdbList($('mdbUrl').value, key);
   showRows(list.rows, 'MDBList');
-  suggestName(list.name);
+  const {user, slug} = mdbListRef($('mdbUrl').value);
+  // rebuilt from its parts, so nothing else that was pasted with the link is kept
+  const link = `https://mdblist.com/lists/${encodeURIComponent(user)}/${encodeURIComponent(slug)}`;
+  const mdbName = saved.mdbUrl === link && saved.mdbName || '';
+  suggestName(mdbName || list.name);
+  remember({source: 'mdb', mdbUrl: link, mdbName});
   status(`Loaded "${list.name}": ${list.rows.length} entries.` +
     (list.expected && list.expected !== list.rows.length ? ` MDBList says it has ${list.expected}, so check the end of the list.` : ''),
     list.expected && list.expected !== list.rows.length ? '' : 'good');
@@ -856,6 +864,7 @@ async function finishConnect(conn, user) {
   S.conn = conn;
   await loadPlaylists();
   $('after').hidden = false;
+  rememberServer(conn.base, conn.quick ? 'quick' : 'key');
   status(user ? `Signed in as ${user}. ${conn.info}.` : `Connected. ${conn.info}.`, 'good');
 }
 
@@ -1162,6 +1171,7 @@ async function buildOne(plan, target, name) {
     S.previous = [{id: target, ids: before}];
     status('Updating...');
     await updatePlaylist(target, plan.ids);
+    rememberName(label.replace(PART, ''));
     status(`Updated "${label}". ${items(plan.ids.length)}.${problemText(plan)}${leftovers(label.replace(PART, ''), 0, target)}`, 'good');
   } else {
     if (!name) throw new Error('Give the playlist a name.');
@@ -1170,6 +1180,7 @@ async function buildOne(plan, target, name) {
     }
     const id = await createPlaylist(name, plan.ids);
     await loadPlaylists(id);
+    rememberName(name);
     status(`Created "${name}" and checked its order. ${items(plan.ids.length)}.${problemText(plan)}${leftovers(name, 0, id)}`, 'good');
   }
 }
@@ -1207,6 +1218,7 @@ async function buildParts(plan, base) {
     throw e;
   }
   await loadPlaylists('');
+  rememberName(base);
   status(`Saved ${done.join(', ')} and checked ${done.length > 1 ? 'their' : 'its'} order. ${items(plan.ids.length)}.` +
     `${problemText(plan)}${leftovers(base, todo.length)}`, 'good');
 }
@@ -1236,6 +1248,56 @@ $('restore').onclick = () => run('Restore', async () => {
   S.previous = null;
   status(`Put back ${what}.`, 'good');
 });
+
+/* ---------- remembered between visits ---------- */
+/* Only what is passed to remember() is stored in this browser. Never pass it a key or a sign-in. */
+const STORE = 'list-to-aiostreams';
+let saved = {};
+try { saved = {...JSON.parse(localStorage.getItem(STORE))}; } catch {}
+function remember(values) {
+  Object.assign(saved, values);
+  // storage can be blocked, for example in a private window; the page works the same without it
+  try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch { return; }
+  $('remembered').hidden = false;
+}
+/* The address as typed, without the "/jellyfin" added to it and without any password in it. */
+function rememberServer(base, signin) {
+  // an addon link carries its password in the path, so it is not kept
+  if (/\/stremio\//i.test(base)) return;
+  remember({server: base.replace(/\/jellyfin$/i, ''), signin});
+}
+/* A few of the list's IMDb numbers, to tell the same list (perhaps grown) from a different one. */
+function sample() {
+  const ids = [...new Set(S.rows.map(r => r.tt).filter(Boolean))];
+  const step = Math.max(1, ids.length / 20);
+  return Array.from({length: Math.min(20, ids.length)}, (_, i) => ids[Math.floor(i * step)]);
+}
+function rememberName(name) {
+  if (S.source === 'MDBList') remember({source: 'mdb', mdbName: name});
+  else remember({source: 'imdb', imdb: {name, ids: sample()}});
+}
+/* The name used last time for this IMDb file, or nothing if it is a different list. */
+function nameForCsv() {
+  const last = saved.imdb, here = new Set(S.rows.map(r => r.tt));
+  if (!last || !Array.isArray(last.ids) || !last.ids.length) return '';
+  return last.ids.filter(id => here.has(id)).length * 2 > last.ids.length ? String(last.name || '') : '';
+}
+function applySaved() {
+  if (saved.server) $('server').value = saved.server;
+  if (saved.mdbUrl) $('mdbUrl').value = saved.mdbUrl;
+  if (saved.source === 'mdb') $('srcMdb').checked = true;
+  if (saved.signin === 'key') $('byKey').checked = true;
+  $('remembered').hidden = !Object.keys(saved).length;
+  showPanes();
+}
+$('forget').onclick = () => {
+  try { localStorage.removeItem(STORE); } catch {}
+  saved = {};
+  $('server').value = $('mdbUrl').value = '';
+  disconnect();
+  suggestName($('name').dataset.default);
+  $('remembered').hidden = true;
+};
 
 /* ---------- debugger ---------- */
 $('inspectBtn').onclick = () => run('Look up', async () => {
@@ -1283,6 +1345,7 @@ $('save').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 $('version').textContent = 'v' + VERSION;
+applySaved();
 log('INFO', `Version ${VERSION} loaded`);
 if (PREVIEW) {
   $('previewWarning').textContent = PREVIEW_HELP;

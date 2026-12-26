@@ -19,6 +19,7 @@ npm test
 | `long-lists.test.js` | splitting into parts, Stop, partial failures, the preview table |
 | `mdblist.test.js` | MDBList import, rank order, no CORS preflight |
 | `preview.test.js` | the warning shown inside app previews |
+| `remember.test.js` | what is kept between visits, and that keys never are |
 
 `node run.js imdb` runs one file. Screenshots are written to `tests/.out/`.
 

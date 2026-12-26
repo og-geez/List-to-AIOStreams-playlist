@@ -105,6 +105,10 @@ every aired episode unless you change its selection.
 - Your browser talks only to your server and, for MDBList lists, to MDBList.
   Each key goes only to the service it belongs to.
 - Keys and sign-ins are not saved. Closing or reloading the page forgets them.
+- Your browser remembers the last server address, MDBList link and playlist
+  name, so you don't have to type them again. **Forget them** at the top of the
+  page clears them. For an IMDb list it also keeps a few of the list's title
+  numbers, so the name is only filled in for the same list.
 - An AIOStreams API key has administrator access. Remove it in AIOStreams when
   you no longer need it, or use Quick Connect.
 - AIOStreams can't end a Quick Connect sign-in early. This page only forgets it.
