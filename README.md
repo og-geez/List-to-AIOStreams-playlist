@@ -27,15 +27,15 @@ few setups, so please report problems.
    not on this computer), download `index.html` and open that file instead,
    because browsers stop an `https://` page from reaching it.
 2. **Load your list.**
-   - MDBList: paste the list link and your API key, then **Load list**.
-   - IMDb: open your list, choose **Export**, and pick the CSV.
-3. **Check the preview.** Untick anything you don't want, and change which
-   seasons or episodes a show adds in the **Selection** column (`all`, `2`,
+   - **IMDb file:** open your list on IMDb, choose **Export**, and pick the CSV.
+   - **MDBList link:** paste the list link and your API key, then **Load list**.
+3. **Check your list.** Untick anything you don't want, and change which
+   seasons or episodes a show adds in the **Episodes** column (`all`, `2`,
    `1:1-7 2:3`).
 4. **Connect to your server** ([two ways](#connecting)).
 5. Press **Check against server**. This only reads, and marks in red anything it
    could not find.
-6. Name your playlist and press **Create or update playlist**.
+6. Name your playlist and press **Create playlist** (or **Update playlist**).
 
 A preview of the file inside an app or on GitHub will not run it.
 
@@ -47,7 +47,7 @@ A preview of the file inside an app or on GitHub will not run it.
 | You paste into the tool | the server address | the server address and a key |
 | Access it gets | the profile you pick when you approve | administrator |
 
-**Quick Connect.** Enter the server address, press **Sign in with Quick
+**Quick Connect.** Enter the server address, choose **Quick Connect**, press **Sign in with Quick
 Connect**, and approve the code it shows:
 
 - AIOStreams: in the configuration page, **Save & Install**, then **Jellyfin
@@ -57,12 +57,12 @@ Connect**, and approve the code it shows:
 
 **API key (AIOStreams).** In the configuration page, go to **Save & Install**,
 **Jellyfin apps**, **API keys**. Add a key, save your configuration, then copy
-it. Enter it with the server address and press **Connect**.
+it. Enter the server address, choose **API key**, paste it and press **Connect**.
 
 ## Choosing seasons and episodes on IMDb
 
 Write it in the list item's description on IMDb, then export the list again. (You
-can also edit the **Selection** column in the tool, which does not change your
+can also edit the **Episodes** column in the tool, which does not change your
 IMDb list.)
 
 | Note | Adds |
@@ -97,8 +97,8 @@ every aired episode unless you change its selection.
   it is picked for you. Updating **replaces** what is in it, and asks you first.
 - **Restore previous contents** puts back what an update replaced, until you
   reload the page. It does not delete playlists the tool created.
-- **Stop** halts a run. If a new playlist is left partly filled, press **Create
-  or update playlist** again to finish it.
+- **Stop** halts a run. If a new playlist is left partly filled, press **Update
+  playlist** to finish it.
 
 ## Your keys and data
 

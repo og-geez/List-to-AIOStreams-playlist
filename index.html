@@ -29,6 +29,18 @@ td input[type=text]{min-width:110px;padding:4px 6px}
 .flag.bad{background:var(--badbg);color:var(--bad)}
 .good{color:var(--ok)}.err{color:var(--bad)}
 #status{white-space:pre-wrap;margin-top:10px}
+#status:empty{display:none}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;padding:3px;gap:3px;background:var(--bg);margin:2px 0 6px}
+.seg label{margin:0;position:relative;font-size:14px}
+.seg input{position:absolute;opacity:0;margin:0}
+.seg span{display:block;padding:6px 14px;border-radius:6px;cursor:pointer}
+.seg input:checked+span{background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line);font-weight:600}
+.seg input:focus-visible+span{outline:2px solid var(--acc)}
+.seg input:disabled+span{opacity:.45;cursor:default}
+.badge{color:var(--ok);font-size:13px;font-weight:400;margin-left:8px}
+input[type=file]{max-width:100%;font:inherit;margin:6px 0}
+details>table{margin-top:6px}
+#listBox details{margin-top:10px}
 pre{white-space:pre-wrap;word-break:break-all;font:12px/1.4 ui-monospace,monospace;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;max-height:320px;overflow:auto}
 summary{cursor:pointer;font-weight:600}
 .row{display:flex;gap:10px;flex-wrap:wrap}.row>div{flex:1;min-width:200px}
@@ -42,31 +54,29 @@ progress{width:100%;margin-top:12px;accent-color:var(--acc)}
 #rowTable tr{display:grid;grid-template-columns:28px 36px 1fr;border-bottom:1px solid var(--line)}
 #rowTable td{border:0;padding:4px 6px}
 #rowTable td:nth-child(n+4){grid-column:3}
-#rowTable td:empty{display:none}
+#rowTable td:empty,#rowTable .kind{display:none}
 }
 </style>
 </head>
 <body>
 <main>
 <h1>List to AIOStreams playlist <span class="dim" id="version"></span></h1>
-<p class="dim">Runs entirely in your browser. Each API key goes only to the service it belongs to, and is never saved.</p>
+<p>Turn an IMDb or MDBList list into a playlist on your AIOStreams or AIOMetadata server.</p>
+<p class="dim">Runs in your browser. Keys and sign-ins are never saved.</p>
 
 <p id="previewWarning" class="flag bad" hidden></p>
 
-<section>
-<h2>1. Your list</h2>
-<p><strong>From MDBList</strong></p>
-<div class="row">
-<div><label for="mdbUrl">List link</label><input type="text" id="mdbUrl" placeholder="https://mdblist.com/lists/name/my-list" autocomplete="off"></div>
-<div><label for="mdbKey">MDBList API key</label><input type="password" id="mdbKey" autocomplete="off"></div>
+<section id="listBox">
+<h2>1. Choose your list</h2>
+<div class="seg" role="radiogroup" aria-label="Where your list is">
+<label><input type="radio" name="source" id="srcImdb" checked><span>IMDb file</span></label>
+<label><input type="radio" name="source" id="srcMdb"><span>MDBList link</span></label>
 </div>
-<p class="dim">The key is free, in your MDBList preferences. Movies, shows, seasons and episodes are all read.</p>
-<button id="mdbLoad">Load list</button>
-<p style="margin-top:18px"><strong>Or from IMDb</strong></p>
-<p class="dim">On IMDb, open your list and choose Export, then pick the downloaded CSV here.</p>
-<input type="file" id="file" accept=".csv,text/csv">
+<div id="imdbPane">
+<p class="dim">On IMDb, open your list and choose Export. Then pick the downloaded CSV file here.</p>
+<input type="file" id="file" accept=".csv,text/csv" aria-label="IMDb CSV file">
 <details>
-<summary>How to pick seasons and episodes on IMDb</summary>
+<summary>How to pick seasons and episodes</summary>
 <p>Write it in the list item's description on IMDb. Other text around it is fine.</p>
 <table>
 <tr><td><code>Season 2</code></td><td>all of season 2</td></tr>
@@ -77,12 +87,23 @@ progress{width:100%;margin-top:12px;accent-color:var(--acc)}
 <tr><td>no season mentioned</td><td>every aired episode, no specials</td></tr>
 </table>
 </details>
+</div>
+<div id="mdbPane" hidden>
+<div class="row">
+<div><label for="mdbUrl">List link</label><input type="text" id="mdbUrl" placeholder="https://mdblist.com/lists/name/my-list" autocomplete="off"></div>
+<div><label for="mdbKey">MDBList API key</label><input type="password" id="mdbKey" autocomplete="off"></div>
+</div>
+<p class="dim">The key is free, in your MDBList preferences.</p>
+<button id="mdbLoad">Load list</button>
+</div>
 </section>
 
-<section id="previewBox" hidden>
-<h2>2. Check what will be added</h2>
+<section>
+<h2>2. Check your list</h2>
+<p id="previewEmpty" class="dim">Your list appears here once it is loaded.</p>
+<div id="previewBox" hidden>
 <p id="summary"></p>
-<p class="dim">Selection is editable: <code>all</code>, <code>2</code>, <code>1:1-7 2:3</code>. Untick a row to leave it out.</p>
+<p class="dim">Untick anything you don't want. For shows, the Episodes box takes <code>all</code>, a season like <code>2</code>, or episodes like <code>1:1-7</code> (season 1, episodes 1 to 7).</p>
 <div class="tools">
 <input type="search" id="find" placeholder="Search titles and notes" aria-label="Search titles and notes" autocomplete="off">
 <label><input type="checkbox" id="onlyFlagged"> Only rows with a warning or problem</label>
@@ -91,42 +112,53 @@ progress{width:100%;margin-top:12px;accent-color:var(--acc)}
 </div>
 <p id="noneShown" class="dim" hidden>No rows match.</p>
 <div class="scroll"><table id="rowTable">
-<thead><tr><th></th><th>#</th><th>Title</th><th>Note or details</th><th>Selection</th></tr></thead>
+<thead><tr><th></th><th>#</th><th>Title</th><th>Note or details</th><th>Episodes</th></tr></thead>
 <tbody id="rows"></tbody>
 </table></div>
+</div>
 </section>
 
-<section>
-<h2>3. Your server</h2>
-<div class="row">
-<div><label for="server">Server address</label><input type="text" id="server" placeholder="https://your-host" autocomplete="off"></div>
-<div><label for="key">Jellyfin API key (AIOStreams)</label><input type="password" id="key" autocomplete="off"></div>
+<section id="serverBox">
+<h2>3. Connect to your server<span id="connBadge" class="badge" hidden>&#10003; Connected</span></h2>
+<label for="server">Server address</label><input type="text" id="server" placeholder="https://your-host" autocomplete="off">
+<label>Sign in with</label>
+<div class="seg" role="radiogroup" aria-label="Sign in with">
+<label><input type="radio" name="signin" id="byQuick" checked><span>Quick Connect</span></label>
+<label><input type="radio" name="signin" id="byKey"><span>API key</span></label>
 </div>
+<div id="quickPane">
+<p class="dim">No key needed: you approve a code in your server's settings. For AIOMetadata, the address ends in <code>/jellyfin/</code> and your ID.</p>
+<button id="quick">Sign in with Quick Connect</button>
+</div>
+<div id="keyPane" hidden>
+<label for="key">Jellyfin API key (AIOStreams only)</label><input type="password" id="key" autocomplete="off">
 <button id="connect">Connect</button>
-<button id="quick" class="alt">Sign in with Quick Connect</button>
-<p class="dim">Quick Connect works with AIOStreams and AIOMetadata and needs no key. For AIOMetadata, paste its Jellyfin server address (it ends in <code>/jellyfin/</code> and your ID).</p>
+</div>
 <div id="quickBox" hidden>
 <p id="quickHow"></p>
 <p id="quickCode" style="font:600 32px/1.2 ui-monospace,monospace;letter-spacing:4px"></p>
 </div>
+</section>
+
+<section id="buildBox">
+<h2>4. Create the playlist</h2>
+<p id="need" class="dim"></p>
 <div id="after" hidden>
 <div class="row">
-<div><label for="profile">Profile</label><select id="profile"></select></div>
+<div id="profileField"><label for="profile">Profile</label><select id="profile"></select></div>
 <div><label for="target">Playlist</label><select id="target"></select></div>
 <div><label for="name">Name for a new playlist</label><input type="text" id="name" maxlength="200" value="My watch order" data-default="My watch order"></div>
 </div>
 </div>
-</section>
-
-<section>
-<h2>4. Build</h2>
-<p class="dim">"Check" only reads from your server. Nothing changes until you press "Create or update". Lists over 1,000 items are split into several playlists.</p>
+<p id="outcome"></p>
 <button id="check" class="alt" disabled>Check against server</button>
-<button id="build" disabled>Create or update playlist</button>
+<button id="build" disabled>Create playlist</button>
 <button id="restore" class="alt" hidden>Restore previous contents</button>
-<button id="stop" class="alt" hidden>Stop</button>
+<div id="feedback">
 <progress id="bar" aria-label="Progress" hidden></progress>
 <div id="status" role="status"></div>
+<button id="stop" class="alt" hidden>Stop</button>
+</div>
 </section>
 
 <section>
@@ -146,7 +178,7 @@ progress{width:100%;margin-top:12px;accent-color:var(--acc)}
 
 <script>
 'use strict';
-const VERSION = '0.6.1';
+const VERSION = '0.7.0';
 const PREVIEW = !['http:', 'https:', 'file:'].includes(location.protocol);
 const PREVIEW_HELP = 'This is a preview inside an app, which blocks connections. Save the file and open it in a browser such as Safari or Chrome.';
 const LIMIT = 1000, CHUNK = 40, GAP_MS = 130, MDB_MAX = 10000, CACHE_MS = 10 * 60 * 1000, PARALLEL = 4;
@@ -276,7 +308,7 @@ function readList(text) {
 function readSelection(text) {
   const t = text.trim().toLowerCase();
   if (t === 'all') return null;
-  if (!t) throw new Error('Selection is empty');
+  if (!t) throw new Error('The Episodes box is empty');
   return t.split(/\s+/).map(p => {
     const m = /^(\d{1,3})(?::(\d{1,3})(?:-(\d{1,3}))?)?$/.exec(p);
     if (!m) throw new Error(`"${p}" is not a selection. Use all, 2, or 1:1-7`);
@@ -600,6 +632,30 @@ function refresh() {
   $('stop').hidden = !S.busy;
   $('restore').hidden = !S.previous;
   $('restore').disabled = S.busy;
+  for (const id of ['srcImdb', 'srcMdb', 'byQuick', 'byKey']) $(id).disabled = S.busy;
+  $('connBadge').hidden = !S.conn;
+  $('profileField').hidden = $('profile').options.length < 2;
+  const missing = [!S.rows.length && 'load a list (step 1)', !S.conn && 'connect to your server (step 3)'].filter(Boolean);
+  const plan = outcome();
+  $('build').textContent = plan.update ? 'Update playlist' : 'Create playlist';
+  $('need').textContent = missing.length ? `First ${missing.join(' and ')}.`
+    : `Check only reads. Nothing on your server changes until you press "${$('build').textContent}".`;
+  $('outcome').textContent = missing.length ? '' : plan.text;
+}
+
+/* Says in words what the blue button is about to do. */
+function outcome() {
+  if (!S.conn) return {update: false, text: ''};
+  const target = S.playlists.find(p => p.id === $('target').value), name = $('name').value.trim();
+  const has = n => S.playlists.some(p => p.name === n);
+  if (target) return {update: true, text: PART.test(target.name)
+    ? `This will update "${target.name}" and its other parts.`
+    : `This will replace what is in "${target.name}". You will be asked first.`};
+  if (!name) return {update: false, text: 'Give the new playlist a name.'};
+  if (!has(name) && has(partName(name, 1)))
+    return {update: true, text: `This will update the parts of "${name}". You will be asked first.`};
+  return {update: false, text: has(name) ? `This will make a second playlist called "${name}".`
+    : `This will make a new playlist called "${name}".`};
 }
 
 function renderRows() {
@@ -612,14 +668,14 @@ function renderRows() {
     let pick;
     if (row.kind === 'show') {
       pick = el('input', {type: 'text', value: row.selection});
-      pick.setAttribute('aria-label', 'Selection for ' + row.title);
+      pick.setAttribute('aria-label', 'Episodes for ' + row.title);
       pick.onchange = () => {
         row.selection = pick.value;
         row.problems = [];
         try { readSelection(row.selection); } catch (e) { row.problems = [e.message]; }
         changed(row);
       };
-    } else pick = el('span', {className: 'dim'}, row.kind === 'movie' ? 'movie' : '');
+    } else pick = el('span', {className: 'dim kind'}, row.kind === 'movie' ? 'movie' : '');
     const notes = el('div'), count = el('div', {className: 'dim'});
     const tr = el('tr', {}, el('td', {}, box), el('td', {}, row.pos),
       el('td', {}, row.title, el('div', {className: 'dim'}, row.type), notes),
@@ -671,12 +727,18 @@ const items = n => `${n} item${n === 1 ? '' : 's'}`;
 function summarise() {
   const on = S.rows.filter(r => r.on);
   const flagged = S.rows.filter(r => r.flags.length || r.problems.length).length;
-  $('summary').textContent = `${S.rows.length} rows, ${on.length} ticked: ` +
-    `${on.filter(r => r.kind === 'movie').length} movies and specials, ` +
-    `${on.filter(r => r.kind === 'show').length} show selections. ${flagged} with a warning or problem.`;
+  const count = (kind, one) => { const n = on.filter(r => r.kind === kind).length; return `${n} ${one}${n === 1 ? '' : 's'}`; };
+  $('summary').textContent = `${on.length} of ${S.rows.length} rows ticked: ${count('movie', 'movie')}, ${count('show', 'show entry').replace('entrys', 'entries')}. ` +
+    (flagged ? `${flagged} with a warning or problem.` : 'Nothing needs attention.');
 }
 
+/* Progress and messages show in the section whose button was pressed. */
+const PLACES = {'Load MDBList': 'listBox', Connect: 'serverBox', 'Quick Connect': 'serverBox', 'Look up': 'debug'};
+const feedbackIn = id => $(id).append($('feedback'));
+
 async function run(label, job) {
+  feedbackIn(PLACES[label] || 'buildBox');
+  status('');
   S.busy = true; S.stop = false; refresh();
   log('STEP', label);
   try { await job(); }
@@ -691,6 +753,7 @@ async function run(label, job) {
 function showRows(rows, source) {
   S.rows = rows; S.source = source;
   $('previewBox').hidden = !rows.length;
+  $('previewEmpty').hidden = !!rows.length;
   $('find').value = ''; $('onlyFlagged').checked = false;
   renderRows(); refresh();
 }
@@ -703,6 +766,8 @@ $('file').onclick = () => { $('file').value = ''; };
 $('file').onchange = async () => {
   const file = $('file').files[0];
   if (!file) return;
+  feedbackIn('listBox');
+  status('');
   showRows([], 'none');
   try {
     const rows = readList(await file.text());
@@ -729,8 +794,18 @@ $('onlyFlagged').onchange = applyFilter;
 $('find').oninput = applyFilter;
 $('allOn').onclick = () => tickShown(true);
 $('allOff').onclick = () => tickShown(false);
-for (const [fields, button] of [[['mdbUrl', 'mdbKey'], 'mdbLoad'], [['server', 'key'], 'connect']])
-  for (const id of fields) $(id).onkeydown = e => { if (e.key === 'Enter' && !$(button).disabled) $(button).click(); };
+for (const [fields, button] of [[['mdbUrl', 'mdbKey'], () => 'mdbLoad'], [['server', 'key'], () => $('byKey').checked ? 'connect' : 'quick']])
+  for (const id of fields) $(id).onkeydown = e => { if (e.key === 'Enter' && !$(button()).disabled) $(button()).click(); };
+function showPanes() {
+  $('imdbPane').hidden = !$('srcImdb').checked;
+  $('mdbPane').hidden = !$('srcMdb').checked;
+  $('quickPane').hidden = !$('byQuick').checked;
+  $('keyPane').hidden = !$('byKey').checked;
+}
+for (const id of ['srcImdb', 'srcMdb', 'byQuick', 'byKey']) $(id).onchange = showPanes;
+// a browser may bring the last choice back after a reload
+window.addEventListener('pageshow', showPanes);
+$('target').onchange = refresh;
 window.addEventListener('beforeunload', e => { if (S.busy) { e.preventDefault(); e.returnValue = ''; } });
 $('stop').onclick = () => { S.stop = true; status('Stopping after the current request...'); };
 
@@ -851,6 +926,7 @@ $('name').oninput = () => {
   if (!S.conn) return;
   const same = S.playlists.filter(p => p.name === $('name').value.trim());
   $('target').value = same.length === 1 ? same[0].id : '';
+  refresh();
 };
 
 /* ---------- resolve: read-only ---------- */
@@ -1046,7 +1122,7 @@ async function createPlaylist(name, ids) {
     else {
       // list it, so that trying again fills this playlist instead of making a second one
       await loadPlaylists(Id).catch(x => log('ERROR', `Could not reload playlists: ${x.message}`));
-      e.message += ` The partly filled playlist "${name}" was left on your server. Press "Create or update playlist" to fill it.`;
+      e.message += ` The partly filled playlist "${name}" was left on your server. Press "Update playlist" to fill it.`;
     }
     throw e;
   }
@@ -1192,6 +1268,7 @@ function report() {
   return scrub(lines.join('\n'));
 }
 $('copy').onclick = async () => {
+  feedbackIn('debug');
   const text = report();
   try { await navigator.clipboard.writeText(text); status('Report copied.', 'good'); }
   catch {

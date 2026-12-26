@@ -16,6 +16,7 @@ run(async () => {
   const t = await open({file: copy});
   const {page} = t;
   const load = async (link, key = MDB_KEY) => {
+    await page.check('#srcMdb', {force: true});
     await page.fill('#mdbUrl', link);
     await page.fill('#mdbKey', key);
     return t.click('#mdbLoad');

@@ -18,6 +18,7 @@ run(async () => {
   const load = list => page.setInputFiles('#file', csv(list));
 
   await page.fill('#server', server.url);
+  await page.check('#byKey', {force: true});
   await page.fill('#key', KEY);
   await page.press('#key', 'Enter');
   let s = await t.done();

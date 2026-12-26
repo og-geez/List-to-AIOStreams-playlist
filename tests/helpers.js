@@ -58,6 +58,7 @@ async function open({file = APP, viewport = {width: 1000, height: 900}} = {}) {
   t.click = async selector => { await page.click(selector); return t.done(); };
   t.connect = async (url, key = KEY) => {
     await page.fill('#server', url);
+    await page.check('#byKey', {force: true});
     await page.fill('#key', key);
     return t.click('#connect');
   };

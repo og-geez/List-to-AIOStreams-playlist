@@ -11,6 +11,7 @@ run(async () => {
   const html = fs.readFileSync(APP, 'utf8').replace('<!doctype html>', '');
   await preview.setContent('<script>window.fetch = async (url, options) => { structuredClone(options); };</script>' + html);
   ok(await preview.isVisible('#previewWarning'), 'warning shown in a preview');
+  await preview.check('#srcMdb', {force: true});
   await preview.fill('#mdbUrl', 'https://mdblist.com/lists/a/b');
   await preview.fill('#mdbKey', 'made-up');
   await preview.click('#mdbLoad');

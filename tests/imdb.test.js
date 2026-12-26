@@ -25,9 +25,11 @@ run(async () => {
   ok(/401.*API key/.test(s), 'wrong key: ' + s);
   s = await t.connect(server.url);
   ok(/Connected/.test(s), s);
+  ok(await page.isVisible('#serverBox #status') && await page.isVisible('#connBadge'), 'connect message shows beside the server fields');
   s = await t.click('#check');
   ok(s.startsWith(`${ITEMS} items ready`), s);
   ok((await t.playlists()).length === 0, 'Check changed nothing');
+  ok(await page.isVisible('#buildBox #status') && await page.textContent('#build') === 'Create playlist', 'check result shows beside the buttons');
   const problems = await page.evaluate(() => S.rows.map(r => r.problems.join()));
   ok(/episode 3 not found/.test(problems[2]), 'missing episode reported');
   ok(/No metadata/.test(problems[3]), 'unknown movie reported');
@@ -38,6 +40,7 @@ run(async () => {
   s = await t.click('#build');
   ok(/^Created "Test Order"/.test(s), s);
   const wanted = await page.evaluate(() => S.rows.flatMap(r => r.ids).join());
+  ok(await page.textContent('#build') === 'Update playlist' && /replace what is in "Test Order"/.test(await page.textContent('#outcome')), 'the button says it will now update');
   let lists = await t.playlists();
   ok(lists.length === 1 && lists[0].ids.length === ITEMS && lists[0].ids.join() === wanted, 'saved in list order');
 
