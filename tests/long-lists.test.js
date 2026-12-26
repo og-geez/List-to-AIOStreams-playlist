@@ -84,6 +84,25 @@ run(async () => {
   await load([['tt9300001', 'Missing Show', 'TV Series'], ['tt0000001', 'First Movie', 'Movie']]);
   s = await t.click('#check');
   ok(/^1 item ready/.test(s) && (await rows().innerText()).includes('no episode list'), 'a show answering 404 is only marked');
+  // answers arrive out of order, and one show fails only the first time
+  let asked = 0, live = 0, peak = 0;
+  await page.route('**/jellyfin/Shows/**', async route => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const n = asked++;
+    peak = Math.max(peak, ++live);
+    await new Promise(r => setTimeout(r, n % 2 ? 100 : 600));
+    live--;
+    if (n === 1) return route.fulfill({status: 503, headers: {'Access-Control-Allow-Origin': '*'}, body: ''});
+    return route.continue();
+  });
+  const many = ['tt9000001', 'tt9000002', 'tt9000003', 'tt9000004', 'tt9100001', 'tt9100002'];
+  await load(many.map(tt => [tt, tt, 'TV Series']));
+  s = await t.click('#check');
+  ok(peak > 1 && peak <= 4, `several shows are read at once (${peak})`);
+  ok(asked === many.length + 1 && !s.includes('Skipped'), 'a show that failed once is asked again: ' + s);
+  ok(await page.evaluate(want => S.rows.every((r, i) => r.ids.length &&
+    r.ids.every(id => S.cache.get(want[i]).list.some(e => e.id === id))), many), 'each row keeps its own episodes, in list order');
+  await page.unroute('**/jellyfin/Shows/**');
   await load([['tt9300002', 'Broken Show', 'TV Series']]);
   s = await t.click('#check');
   ok(/^Nothing on this list was found.*Skipped because of a server error: Broken Show/.test(s), s);

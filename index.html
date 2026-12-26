@@ -146,10 +146,10 @@ progress{width:100%;margin-top:12px;accent-color:var(--acc)}
 
 <script>
 'use strict';
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 const PREVIEW = !['http:', 'https:', 'file:'].includes(location.protocol);
 const PREVIEW_HELP = 'This is a preview inside an app, which blocks connections. Save the file and open it in a browser such as Safari or Chrome.';
-const LIMIT = 1000, CHUNK = 40, GAP_MS = 130, MDB_MAX = 10000, CACHE_MS = 10 * 60 * 1000;
+const LIMIT = 1000, CHUNK = 40, GAP_MS = 130, MDB_MAX = 10000, CACHE_MS = 10 * 60 * 1000, PARALLEL = 4;
 const MDB_API = 'https://api.mdblist.com';
 const $ = id => document.getElementById(id);
 const S = {rows: [], conn: null, previous: null, busy: false, stop: false, secrets: [], mdbSecrets: [], source: 'none', log: [], playlists: [], cache: new Map()};
@@ -468,8 +468,20 @@ async function readMdbList(link, key) {
 
 /* ---------- server ---------- */
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-let lastRequest = 0;
+let lastRequest = 0, heldUntil = 0;
 class Stopped extends Error { constructor() { super('Stopped.'); } }
+/* Runs job on each entry, a few at a time. After an error nothing new is started, and
+   it is thrown once the requests already sent have been answered. */
+async function inParallel(list, job) {
+  let next = 0, failure;
+  await Promise.all(Array.from({length: Math.min(PARALLEL, list.length)}, async () => {
+    while (next < list.length && !failure) {
+      try { await job(list[next++]); }
+      catch (e) { failure ||= e; }
+    }
+  }));
+  if (failure) throw failure;
+}
 /* A long wait that the Stop button can interrupt. */
 async function pause(ms) {
   for (const end = Date.now() + ms; Date.now() < end;) {
@@ -512,8 +524,10 @@ async function call(method, path, {query = {}, body, anonymous = false, conn = S
   const shown = `${method} ${path}${qs ? '?' + decodeURIComponent(qs).replace(/((?:[0-9a-f]{32},){2})[0-9a-f,]+/gi, '$1...') : ''}`;
   for (let attempt = 1; ; attempt++) {
     if (S.stop) throw new Stopped();
-    await sleep(Math.max(0, lastRequest + GAP_MS - Date.now()));
-    lastRequest = Date.now();
+    await pause(heldUntil - Date.now());
+    // each request takes the next free start time, so requests sent side by side stay GAP_MS apart
+    lastRequest = Math.max(Date.now(), lastRequest + GAP_MS);
+    await sleep(lastRequest - Date.now());
     const headers = {};
     if (!anonymous) headers.Authorization = `MediaBrowser Token="${conn.key}"`;
     else if (conn.client) headers.Authorization = conn.client;
@@ -536,7 +550,7 @@ async function call(method, path, {query = {}, body, anonymous = false, conn = S
     if (res.status === 429 && attempt < 6) {
       const wait = Number(res.headers.get('Retry-After')) || 10;
       status(`The server asked us to slow down. Waiting ${wait}s...`);
-      await pause(wait * 1000);
+      heldUntil = Math.max(heldUntil, Date.now() + wait * 1000);
       continue;
     }
     if (!res.ok) {
@@ -911,30 +925,43 @@ async function resolveAll() {
     try { row.wanted = readSelection(row.selection); }
     catch (e) { row.problems = [e.message]; paint(row); throw new Error(`Row ${row.pos} (${row.title}): ${e.message}`); }
   }
+  const started = Date.now();
   const episodes = new Map(), failed = new Map();
   const shows = new Map(rows.filter(r => r.kind === 'show').map(r => [r.tt, r.title]));
   let done = 0;
-  for (const [tt, title] of shows) {
-    progress('Reading episode lists', ++done, shows.size);
-    try { episodes.set(tt, await episodesOf(tt)); }
-    catch (e) {
+  const readShow = async tt => {
+    try {
+      episodes.set(tt, await episodesOf(tt));
+      failed.delete(tt);
+    } catch (e) {
       // an error about this one show is skipped; a refused sign-in or a lost connection would hit them all
       if (!e.status || [401, 403, 429].includes(e.status)) {
-        if (!(e instanceof Stopped)) e.message = `${title}: ${e.message}`;
+        if (!(e instanceof Stopped)) e.message = `${shows.get(tt)}: ${e.message}`;
         throw e;
       }
-      failed.set(tt, {title, status: e.status});
-      log('ERROR', `Skipped ${tt}: ${e.message}`);
+      failed.set(tt, e.status);
+      log('ERROR', `Could not read ${tt}: ${e.message}`);
     }
-  }
+  };
+  if (shows.size) progress('Reading episode lists', 0, shows.size);
+  await inParallel([...shows.keys()], async tt => {
+    await readShow(tt);
+    progress('Reading episode lists', ++done, shows.size);
+  });
+  // a server that was only busy may manage it when asked again on its own
+  for (const tt of [...failed.keys()]) await readShow(tt);
   const movies = rows.filter(r => r.kind === 'movie');
   const known = new Set();
-  for (let i = 0; i < movies.length; i += CHUNK) {
-    progress('Checking movies', Math.min(i + CHUNK, movies.length), movies.length);
-    const ids = movies.slice(i, i + CHUNK).map(r => itemId('movie', r.tt));
+  const groups = [];
+  for (let i = 0; i < movies.length; i += CHUNK) groups.push(movies.slice(i, i + CHUNK));
+  let checked = 0;
+  if (movies.length) progress('Checking movies', 0, movies.length);
+  await inParallel(groups, async group => {
+    const ids = group.map(r => itemId('movie', r.tt));
     const r = await call('GET', '/Items', {query: {Ids: ids.join(','), Fields: 'ProviderIds'}});
     for (const item of r.Items) if (!S.conn.meta || item.Type === 'Movie') known.add(item.Id);
-  }
+    progress('Checking movies', checked += group.length, movies.length);
+  });
   const seen = new Set();
   for (const row of rows) {
     let ids;
@@ -947,7 +974,7 @@ async function resolveAll() {
       }
     } else if (failed.has(row.tt)) {
       ids = [];
-      row.problems.push(`Skipped: your server answered ${failed.get(row.tt).status} for this show`);
+      row.problems.push(`Skipped: your server answered ${failed.get(row.tt)} for this show`);
     } else {
       const all = episodes.get(row.tt);
       const picked = pickEpisodes(all, row.wanted);
@@ -963,9 +990,9 @@ async function resolveAll() {
     if (repeats) row.problems.push(`${repeats} already listed higher up, so not repeated`);
   }
   const plan = {ids: rows.flatMap(r => r.ids), parts: splitParts(rows.map(r => r.ids)),
-    problemRows: rows.filter(r => r.problems.length).length, skipped: [...failed.values()].map(x => x.title)};
+    problemRows: rows.filter(r => r.problems.length).length, skipped: [...shows].filter(([tt]) => failed.has(tt)).map(([, title]) => title)};
   for (const r of rows.filter(r => r.problems.length)) log('ROW', `${r.pos} ${r.tt} [${r.selection}]: ${r.problems.join('; ')}`);
-  log('INFO', `Resolved ${plan.ids.length} items in ${plan.parts.length} playlist(s), ${plan.problemRows} rows with problems`);
+  log('INFO', `Resolved ${plan.ids.length} items in ${plan.parts.length} playlist(s), ${plan.problemRows} rows with problems, in ${((Date.now() - started) / 1000).toFixed(1)}s`);
   S.rows.forEach(paint);
   applyFilter(); summarise();
   if (!plan.ids.length) throw new Error('Nothing on this list was found on your server.' + skippedText(plan));
