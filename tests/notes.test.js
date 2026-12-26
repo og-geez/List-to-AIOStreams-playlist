@@ -24,6 +24,12 @@ const NOTES = [
   ['Season 1 Ep. 1 + 2', '1:1', true],
   ['S01E05', 'all', true],
   ['Episodes 1-4', 'all', true],
+  ['Take place after Loki Season 1 started the Multiverse Season 1 Ep. 1-5', '1:1-5', false],
+  ['Continuation of What If...? S01E05 Season 1', '1', false],
+  ['Take place after Loki Season 1 started the Multiverse Season 1 Ep. 6-8 Season 2 Ep. 4 Season 1 Ep. 9', '1:6-8 2:4 1:9', false],
+  ['Season 1 finale and Season 2', '2', true],
+  ['Season 1 Ep. 1-3 and S02E01', '1:1-3', true],
+  ['Continuation of What If...? S01E05', 'all', true],
 ];
 
 run(async () => {

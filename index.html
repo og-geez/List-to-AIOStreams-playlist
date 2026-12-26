@@ -140,7 +140,7 @@ progress{width:100%;margin-top:12px;accent-color:var(--acc)}
 
 <script>
 'use strict';
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 const PREVIEW = !['http:', 'https:', 'file:'].includes(location.protocol);
 const PREVIEW_HELP = 'This is a preview inside an app, which blocks connections. Save the file and open it in a browser such as Safari or Chrome.';
 const LIMIT = 1000, CHUNK = 40, GAP_MS = 130, MDB_MAX = 10000, CACHE_MS = 10 * 60 * 1000;
@@ -199,6 +199,8 @@ const MENTION = new RegExp(
   `(?:\\s*[,:]?\\s*\\b(?:Episodes?|Eps?)\\b\\.?\\s*(${LIST}))?`, 'gi');
 const LEFTOVER = /^\s*(?:,\s*and\b|,|&|\+|and\b|or\b)\s*\d{1,3}(?!\d)/i;
 const JOINERS = /^(and|then|only|plus|through|to|or|also)\b/;
+/* Text just before a mention that shows it points at something else: "after Loki Season 1", "Continuation of X S01E05" */
+const REFERENCE = /\b(?:after|before|since|following|(?:continuation|continues|sequel|prequel)(?:\s+(?:of|to|from))?)\s+(?:[^\s,;&+]+\s+){0,4}$/i;
 
 const span = text => { const [a, b = a] = text.match(/\d+/g).map(Number); return [a, b]; };
 const pieces = text => text.split(new RegExp(MORE, 'i'));
@@ -214,7 +216,8 @@ function readNote(note) {
   for (const {m, end, midSentence} of found) {
     if (midSentence) {
       const skip = found.some(f => !f.midSentence);
-      flags.push(`"${m[0]}" looks like part of a sentence, so it was ${skip ? 'ignored' : 'used anyway'}`);
+      if (!skip || !REFERENCE.test(note.slice(0, m.index)))
+        flags.push(`"${m[0]}" looks like part of a sentence, so it was ${skip ? 'ignored' : 'used anyway'}`);
       if (skip) continue;
     }
     if (LEFTOVER.test(note.slice(end))) flags.push(`The numbers right after "${m[0]}" were not read`);
@@ -235,7 +238,8 @@ function readNote(note) {
     flags.push('A range across seasons is not filled in: only what is named at each end is selected');
   const rest = found.reduce((text, f) => text.replace(f.m[0], ' '), note);
   if (found.length && /\b(?:episodes?|eps?)\b\.?\s*\d/i.test(rest)) flags.push('Some episode numbers in this note were not read');
-  if (/\bS\d{1,2}\s?E\d{1,3}\b/i.test(note)) flags.push('S01E05-style codes are not read. Write "Season 1 Ep. 5"');
+  const codes = [...note.matchAll(/\bS\d{1,2}\s?E\d{1,3}\b/gi)];
+  if (codes.some(c => !found.length || !REFERENCE.test(note.slice(0, c.index)))) flags.push('S01E05-style codes are not read. Write "Season 1 Ep. 5"');
   if (!found.length && /\b(seasons?|episodes?|eps?|specials?)\b/i.test(note))
     flags.push('The note mentions episodes but no season number, so the whole show is selected');
   return {selection: parts.join(' ') || 'all', flags};
