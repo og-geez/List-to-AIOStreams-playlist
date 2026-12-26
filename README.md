@@ -10,10 +10,9 @@ AIOStreams or AIOMetadata server.
 - Updates the same playlist when your list grows.
 - One HTML file with no backend. Nothing to install.
 
-**Status: early.** MDBList and IMDb imports have both worked on a real AIOStreams
-server. That is one setup so far, so please report problems. AIOMetadata support
-and Quick Connect have only been tested against AIOMetadata 4.3.2's and
-AIOStreams 2.39.3's server code with made-up metadata, not on a real server.
+**Status: early.** MDBList and IMDb imports, AIOStreams and AIOMetadata servers,
+and Quick Connect on both have all worked with real data. That is still only a
+few setups, so please report problems.
 
 ## What you need
 
