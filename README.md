@@ -1,57 +1,70 @@
 # List to AIOStreams playlist
 
-Turns an MDBList or IMDb list into a playlist on your own AIOStreams or
-AIOMetadata server, in list order, including individual seasons and episodes.
+Turn an MDBList or IMDb list, such as a watch order, into a playlist on your own
+AIOStreams or AIOMetadata server.
 
-It is one HTML file with no backend. Your browser talks directly to your server
-and to MDBList.
+**[Open the tool](https://og-geez.github.io/List-to-AIOStreams-playlist/)**
+
+- Keeps the list's order, including single seasons and episodes.
+- Shows what will be added, and lets you edit it, before anything changes.
+- Updates the same playlist when your list grows.
+- One HTML file with no backend. Nothing to install.
 
 **Status: early.** MDBList and IMDb imports have both worked on a real AIOStreams
 server. That is one setup so far, so please report problems. AIOMetadata support
-and Quick Connect are new: they have been tested against AIOMetadata 4.3.2's and
-AIOStreams 2.39.3's server code with made-up metadata, not yet on a real server.
+and Quick Connect have only been tested against AIOMetadata 4.3.2's and
+AIOStreams 2.39.3's server code with made-up metadata, not on a real server.
 
-**Use it here:** https://og-geez.github.io/List-to-AIOStreams-playlist/
+## What you need
 
-## Use
+- An AIOStreams or AIOMetadata server with its Jellyfin API turned on. A regular
+  Jellyfin server is not supported.
+- A list: an MDBList link and your free MDBList API key, or a CSV exported from
+  IMDb.
 
-1. Open the link above in a browser such as Chrome or Safari, or download
-   `index.html` and open that. A preview inside an app or of the file on GitHub
-   will not run it.
-2. Load a list, one of two ways:
-   - **MDBList:** paste the list link and your free MDBList API key, then
-     **Load list**.
-   - **IMDb:** open your list, choose **Export**, and pick the CSV.
-3. Check the preview. You can search it, show only flagged rows, tick or untick
-   what is shown, and edit which seasons and episodes a show adds.
-4. Connect to your server:
-   - **With a key (AIOStreams):** enter the server address and Jellyfin API
-     key, then **Connect**.
-   - **With Quick Connect (AIOStreams or AIOMetadata):** enter the server
-     address, then **Sign in with Quick Connect** and approve the code. No key or
-     password goes into this page. In AIOStreams it is under **Save & Install**,
-     **Jellyfin apps**. In AIOMetadata it is under **Jellyfin**, and the server
-     address ends in `/jellyfin/` and your ID.
-5. **Check against server** (reads only), then **Create or update playlist**.
+## Quick start
 
-If your server is on plain `http://` (not localhost), use the downloaded file,
-not the link above; browsers block an `https://` page from reaching it.
+1. **Open the tool** in your browser. If your server is on plain `http://` (and
+   not on this computer), download `index.html` and open that file instead,
+   because browsers stop an `https://` page from reaching it.
+2. **Load your list.**
+   - MDBList: paste the list link and your API key, then **Load list**.
+   - IMDb: open your list, choose **Export**, and pick the CSV.
+3. **Check the preview.** Untick anything you don't want, and change which
+   seasons or episodes a show adds in the **Selection** column (`all`, `2`,
+   `1:1-7 2:3`).
+4. **Connect to your server** ([two ways](#connecting)).
+5. Press **Check against server**. This only reads, and marks in red anything it
+   could not find.
+6. Name your playlist and press **Create or update playlist**.
 
-## MDBList lists
+A preview of the file inside an app or on GitHub will not run it.
 
-Movies, shows, seasons and episodes are read in list rank order. A show adds
-every aired episode unless you change its selection in the preview.
+## Connecting
 
-- MDBList numbers episodes as TMDB does. Where your server's episode title
-  differs from the list's, the row is flagged so you can correct the number.
-- Seasons and episodes name their show only by TMDB number, so the tool asks
-  MDBList once per show for the IMDb number. This counts against your daily
-  API limit.
-- External lists (other sites' lists added to MDBList) are not supported.
+| | Quick Connect | API key |
+| --- | --- | --- |
+| Works with | AIOStreams and AIOMetadata | AIOStreams |
+| You paste into the tool | the server address | the server address and a key |
+| Access it gets | the profile you pick when you approve | administrator |
 
-## Picking seasons and episodes on IMDb
+**Quick Connect.** Enter the server address, press **Sign in with Quick
+Connect**, and approve the code it shows:
 
-Write it in the list item's description on IMDb.
+- AIOStreams: in the configuration page, **Save & Install**, then **Jellyfin
+  apps**.
+- AIOMetadata: in the configuration page, under **Jellyfin**. For this server the
+  address ends in `/jellyfin/` and your ID.
+
+**API key (AIOStreams).** In the configuration page, go to **Save & Install**,
+**Jellyfin apps**, **API keys**. Add a key, save your configuration, then copy
+it. Enter it with the server address and press **Connect**.
+
+## Choosing seasons and episodes on IMDb
+
+Write it in the list item's description on IMDb, then export the list again. (You
+can also edit the **Selection** column in the tool, which does not change your
+IMDb list.)
 
 | Note | Adds |
 | --- | --- |
@@ -63,32 +76,79 @@ Write it in the list item's description on IMDb.
 | `Season 1 Ep. 17-22 Season 2 Ep. 1-2` | both, in that order |
 | no season mentioned | every aired episode, no specials |
 
-Other text is ignored. Rows that were hard to read are flagged in the preview,
-where you can correct the selection.
+Other text is ignored, including references such as "after Season 1". Codes such
+as `S01E05` are not read. Rows that were hard to read are flagged in the preview.
+
+## MDBList lists
+
+Movies, shows, seasons and episodes are read in list rank order. A show adds
+every aired episode unless you change its selection.
+
+- MDBList numbers episodes as TMDB does. Where your server's episode title
+  differs from the list's, the row is flagged so you can correct the number.
+- Seasons and episodes name their show only by TMDB number, so the tool asks
+  MDBList once per show for the IMDb number. This counts against your daily API
+  limit.
+- External lists (other sites' lists added to MDBList) are not supported.
+
+## Updating and undoing
+
+- To update a playlist, load the list again, connect, and pick the playlist in
+  the **Playlist** box. If one matches the name in **Name for a new playlist**,
+  it is picked for you. Updating **replaces** what is in it, and asks you first.
+- **Restore previous contents** puts back what an update replaced, until you
+  reload the page. It does not delete playlists the tool created.
+- **Stop** halts a run. If a new playlist is left partly filled, press **Create
+  or update playlist** again to finish it.
+
+## Your keys and data
+
+- Your browser talks only to your server and, for MDBList lists, to MDBList.
+  Each key goes only to the service it belongs to.
+- Keys and sign-ins are not saved. Closing or reloading the page forgets them.
+- An AIOStreams API key has administrator access. Remove it in AIOStreams when
+  you no longer need it, or use Quick Connect.
+- AIOStreams can't end a Quick Connect sign-in early. This page only forgets it.
+
+## Something went wrong?
+
+| Message | What to do |
+| --- | --- |
+| This page is on https and your server is on http | Download `index.html` and open it from your computer. |
+| The server answers, but the browser was not allowed to read the reply (CORS) | A reverse proxy or login page in front of your server is the usual cause. |
+| Could not reach the server | Check the address, that the server is running, and that this device can reach it. |
+| Server answered 401 or 403 | Check the API key, or sign in with Quick Connect again. |
+| This is a preview inside an app | Save the file and open it in a browser. |
+| Skipped because of a server error | Try again later. Updating now would remove those shows from the playlist. |
+| Your server has no episode list for this show | Look the title up in the **Debugger** to see what your server knows about it. |
+
+For anything else, open **Debugger** at the bottom of the page and use **Copy
+report**. It removes your API keys, server address and profile names, but
+includes your list's titles and notes, so read it before posting it in an
+[issue](https://github.com/og-geez/List-to-AIOStreams-playlist/issues).
 
 ## Limits
 
 - A playlist holds 1,000 items, so a longer list is saved as several, named
   `Name (part 1)`, `Name (part 2)` and so on. Running it again updates them by
-  name, even if the list has since shrunk. Parts that are no longer needed are
-  reported, not deleted.
+  name, even if the list has since shrunk. Parts no longer needed are reported,
+  not deleted.
 - Each item appears once.
 - A show your server returns an error for is skipped and named. If you then
   replace a playlist, you are asked first, because that show's episodes would be
   removed from it.
-- **Restore previous contents** puts back what an update replaced, until you
-  reload the page. It does not delete playlists the tool created.
 - Single TV episodes in an **IMDb** list are not supported (MDBList ones are).
-- It relies on the item ID format of AIOStreams and AIOMetadata, which is
-  internal and could change.
-- AIOStreams can't end a Quick Connect sign-in early. This page keeps it only
-  until you close or reload it.
 - On AIOMetadata, a movie your server has no details for is left out and
-  reported. Its season and episode numbers depend on its metadata settings, so
-  check the preview.
+  reported. Season and episode numbers depend on its metadata settings, so check
+  the preview.
+- The tool relies on the item ID format of AIOStreams and AIOMetadata, which is
+  internal and could change.
 
-## Something went wrong?
+## Development
 
-Open **Debugger** at the bottom of the page and use **Copy report**. It removes
-your API keys, server address and profile names, but includes your list's titles
-and notes, so read it before posting.
+The whole app is `index.html`; there is no build step. Browser tests that run
+against stand-in servers are described in [tests/README.md](tests/README.md).
+
+## License
+
+[MIT](LICENSE)
