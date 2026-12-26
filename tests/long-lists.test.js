@@ -86,7 +86,18 @@ run(async () => {
   ok(/^1 item ready/.test(s) && (await rows().innerText()).includes('no episode list'), 'a show answering 404 is only marked');
   await load([['tt9300002', 'Broken Show', 'TV Series']]);
   s = await t.click('#check');
-  ok(/^Broken Show: Server answered 500/.test(s), s);
+  ok(/^Nothing on this list was found.*Skipped because of a server error: Broken Show/.test(s), s);
+  await load([['tt0000001', 'First Movie', 'Movie'], ['tt9300002', 'Broken Show', 'TV Series'], ['tt0000002', 'Last Movie', 'Movie']]);
+  s = await t.click('#check');
+  ok(/^2 items ready.*Skipped because of a server error: Broken Show/.test(s), 'the other rows carry on: ' + s);
+  ok((await rows().innerText()).includes('answered 500'), 'the skipped row says why');
+  await page.fill('#name', 'Partial');
+  s = await t.click('#build');
+  ok(/^Created "Partial".*2 items.*Broken Show/.test(s), s);
+  t.answer = false;
+  s = await t.click('#build');
+  ok(/^Cancelled/.test(s) && /Broken Show.*will be removed/.test(t.dialogs.at(-1)), 'replacing warns first and can be cancelled');
+  t.answer = true;
 
   await load([['tt9000001', 'Alpha', 'TV Series', 'Season 1'], ['tt9000002', 'Beta', 'TV Series', 'Season 1'],
     ['tt0000003', 'Gamma', 'Movie']]);

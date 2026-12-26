@@ -48,7 +48,7 @@ progress{width:100%;margin-top:12px;accent-color:var(--acc)}
 </head>
 <body>
 <main>
-<h1>List to AIOStreams playlist</h1>
+<h1>List to AIOStreams playlist <span class="dim" id="version"></span></h1>
 <p class="dim">Runs entirely in your browser. Each API key goes only to the service it belongs to, and is never saved.</p>
 
 <p id="previewWarning" class="flag bad" hidden></p>
@@ -146,7 +146,7 @@ progress{width:100%;margin-top:12px;accent-color:var(--acc)}
 
 <script>
 'use strict';
-const VERSION = '0.5.0';
+const VERSION = '0.6.0';
 const PREVIEW = !['http:', 'https:', 'file:'].includes(location.protocol);
 const PREVIEW_HELP = 'This is a preview inside an app, which blocks connections. Save the file and open it in a browser such as Safari or Chrome.';
 const LIMIT = 1000, CHUNK = 40, GAP_MS = 130, MDB_MAX = 10000, CACHE_MS = 10 * 60 * 1000;
@@ -911,13 +911,21 @@ async function resolveAll() {
     try { row.wanted = readSelection(row.selection); }
     catch (e) { row.problems = [e.message]; paint(row); throw new Error(`Row ${row.pos} (${row.title}): ${e.message}`); }
   }
-  const episodes = new Map();
+  const episodes = new Map(), failed = new Map();
   const shows = new Map(rows.filter(r => r.kind === 'show').map(r => [r.tt, r.title]));
   let done = 0;
   for (const [tt, title] of shows) {
     progress('Reading episode lists', ++done, shows.size);
     try { episodes.set(tt, await episodesOf(tt)); }
-    catch (e) { if (!(e instanceof Stopped)) e.message = `${title}: ${e.message}`; throw e; }
+    catch (e) {
+      // an error about this one show is skipped; a refused sign-in or a lost connection would hit them all
+      if (!e.status || [401, 403, 429].includes(e.status)) {
+        if (!(e instanceof Stopped)) e.message = `${title}: ${e.message}`;
+        throw e;
+      }
+      failed.set(tt, {title, status: e.status});
+      log('ERROR', `Skipped ${tt}: ${e.message}`);
+    }
   }
   const movies = rows.filter(r => r.kind === 'movie');
   const known = new Set();
@@ -937,6 +945,9 @@ async function resolveAll() {
         if (S.conn.meta) { ids = []; row.problems.push("No metadata on your server, so it can't be added"); }
         else row.problems.push("No metadata on your server. It will be added but may not show");
       }
+    } else if (failed.has(row.tt)) {
+      ids = [];
+      row.problems.push(`Skipped: your server answered ${failed.get(row.tt).status} for this show`);
     } else {
       const all = episodes.get(row.tt);
       const picked = pickEpisodes(all, row.wanted);
@@ -952,17 +963,23 @@ async function resolveAll() {
     if (repeats) row.problems.push(`${repeats} already listed higher up, so not repeated`);
   }
   const plan = {ids: rows.flatMap(r => r.ids), parts: splitParts(rows.map(r => r.ids)),
-    problemRows: rows.filter(r => r.problems.length).length};
+    problemRows: rows.filter(r => r.problems.length).length, skipped: [...failed.values()].map(x => x.title)};
   for (const r of rows.filter(r => r.problems.length)) log('ROW', `${r.pos} ${r.tt} [${r.selection}]: ${r.problems.join('; ')}`);
   log('INFO', `Resolved ${plan.ids.length} items in ${plan.parts.length} playlist(s), ${plan.problemRows} rows with problems`);
   S.rows.forEach(paint);
   applyFilter(); summarise();
-  if (!plan.ids.length) throw new Error('Nothing on this list was found on your server.');
+  if (!plan.ids.length) throw new Error('Nothing on this list was found on your server.' + skippedText(plan));
   return plan;
 }
 
-const problemText = p => p.problemRows
-  ? ` Rows with problems: ${p.problemRows}, marked in red in the table above.` : ' No problems found.';
+const named = list => list.slice(0, 5).join(', ') + (list.length > 5 ? ` and ${list.length - 5} more` : '');
+const skippedText = p => p.skipped.length ? ` Skipped because of a server error: ${named(p.skipped)}.` : '';
+const problemText = p => (p.problemRows
+  ? ` Rows with problems: ${p.problemRows}, marked in red in the table above.` : ' No problems found.') + skippedText(p);
+/* Replacing a playlist drops whatever a skipped show had in it, so say so before asking. */
+const warnings = p => (p.problemRows ? `\n\nRows with problems: ${p.problemRows}.` : '') +
+  (p.skipped.length ? `\n\nSkipped because of a server error: ${named(p.skipped)}. ` +
+    'Any of their episodes already in a replaced playlist will be removed. Cancel and try again later to keep them.' : '');
 
 $('check').onclick = () => run('Check', async () => {
   S.cache.clear();
@@ -1037,7 +1054,7 @@ async function buildOne(plan, target, name) {
     const before = await itemsIn(target);
     const label = S.playlists.find(p => p.id === target).name;
     const ok = confirm(`Replace everything in "${label}"?\n\nNow: ${before.length} items\nAfter: ${plan.ids.length} items` +
-      (plan.problemRows ? `\n\nRows with problems: ${plan.problemRows}.` : ''));
+      warnings(plan));
     if (!ok) { status('Cancelled. Nothing was changed.'); return; }
     S.previous = [{id: target, ids: before}];
     status('Updating...');
@@ -1070,7 +1087,7 @@ async function buildParts(plan, base) {
   const ok = confirm(`${intro}\n\n` +
     todo.map(t => t.id ? `Replace "${t.name}": ${t.before.length} items now, ${t.ids.length} after`
       : `Create "${t.name}": ${t.ids.length} items`).join('\n') +
-    (plan.problemRows ? `\n\nRows with problems: ${plan.problemRows}.` : ''));
+    warnings(plan));
   if (!ok) { status('Cancelled. Nothing was changed.'); return; }
   const replaced = todo.filter(t => t.id).map(t => ({id: t.id, ids: t.before}));
   S.previous = replaced.length ? replaced : null;
@@ -1161,6 +1178,7 @@ $('save').onclick = () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
+$('version').textContent = 'v' + VERSION;
 log('INFO', `Version ${VERSION} loaded`);
 if (PREVIEW) {
   $('previewWarning').textContent = PREVIEW_HELP;

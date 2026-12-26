@@ -73,6 +73,9 @@ where you can correct the selection.
   name, even if the list has since shrunk. Parts that are no longer needed are
   reported, not deleted.
 - Each item appears once.
+- A show your server returns an error for is skipped and named. If you then
+  replace a playlist, you are asked first, because that show's episodes would be
+  removed from it.
 - **Restore previous contents** puts back what an update replaced, until you
   reload the page. It does not delete playlists the tool created.
 - Single TV episodes in an **IMDb** list are not supported (MDBList ones are).
