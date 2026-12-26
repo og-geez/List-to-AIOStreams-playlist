@@ -104,9 +104,9 @@ progress{width:100%;margin-top:12px;accent-color:var(--acc)}
 </div>
 <button id="connect">Connect</button>
 <button id="quick" class="alt">Sign in with Quick Connect</button>
-<p class="dim">Using AIOMetadata? You don't need a key. Paste its Jellyfin server address (it ends in <code>/jellyfin/</code> and your ID), then use Quick Connect.</p>
+<p class="dim">Quick Connect works with AIOStreams and AIOMetadata and needs no key. For AIOMetadata, paste its Jellyfin server address (it ends in <code>/jellyfin/</code> and your ID).</p>
 <div id="quickBox" hidden>
-<p>In AIOMetadata's configuration page, open <strong>Jellyfin</strong>, pick who it's for under <strong>Quick Connect</strong>, and enter this code:</p>
+<p id="quickHow"></p>
 <p id="quickCode" style="font:600 32px/1.2 ui-monospace,monospace;letter-spacing:4px"></p>
 </div>
 <div id="after" hidden>
@@ -146,7 +146,7 @@ progress{width:100%;margin-top:12px;accent-color:var(--acc)}
 
 <script>
 'use strict';
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const PREVIEW = !['http:', 'https:', 'file:'].includes(location.protocol);
 const PREVIEW_HELP = 'This is a preview inside an app, which blocks connections. Save the file and open it in a browser such as Safari or Chrome.';
 const LIMIT = 1000, CHUNK = 40, GAP_MS = 130, MDB_MAX = 10000, CACHE_MS = 10 * 60 * 1000;
@@ -298,7 +298,7 @@ function itemId(kind, ref) {
   for (let i = 8; i >= 3; i--) { b[i] = n % 256; n = Math.floor(n / 256); }
   b.fill(0xff, 9, 13);
   // AIOMetadata uses the same layout with a format version in the next byte
-  if (S.conn && S.conn.quick) b[13] = 1;
+  if (S.conn && S.conn.meta) b[13] = 1;
   return [...b].map(x => x.toString(16).padStart(2, '0')).join('');
 }
 
@@ -550,7 +550,7 @@ async function call(method, path, {query = {}, body, anonymous = false, conn = S
     if ($('verbose').checked && !path.startsWith('/Users') && !path.startsWith('/QuickConnect') && !query.IncludeItemTypes) log('BODY', text.slice(0, 500));
     if (!text) return null;
     // AIOMetadata writes IDs with dashes; keep them in the plain form the rest of the page compares
-    try { return JSON.parse(text, (k, v) => conn.quick && typeof v === 'string' && DASHED.test(v) ? v.replace(/-/g, '') : v); }
+    try { return JSON.parse(text, (k, v) => conn.meta && typeof v === 'string' && DASHED.test(v) ? v.replace(/-/g, '') : v); }
     catch { log('BODY', text.slice(0, 500)); throw new Error('The server sent something that is not JSON. Check the address points at your Jellyfin server.'); }
   }
 }
@@ -745,11 +745,17 @@ function newConnection() {
   return conn;
 }
 
-async function finishConnect(conn, user) {
+/* Which server this is decides how IDs and missing movies are handled. */
+async function identify(conn) {
   status('Connecting...');
   const info = await call('GET', '/System/Info/Public', {anonymous: true, conn});
-  conn.info = `${info.ProductName || '?'} ${info.Version || '?'}`;
+  // AIOStreams lets you rename itself, so its configure address is checked as well
+  conn.meta = info.ServerName === 'AIOMetadata' && !String((info.aiostreams || {}).configureUrl || '').includes('/stremio/');
+  conn.info = `${conn.meta ? 'AIOMetadata, ' : ''}${info.ProductName || '?'} ${info.Version || '?'}`;
   log('INFO', `Server: ${conn.info}`);
+}
+
+async function finishConnect(conn, user) {
   if (user) {
     // Quick Connect signs in as one person, chosen when the code was approved
     $('profile').replaceChildren(el('option', {value: ''}, user));
@@ -770,6 +776,7 @@ $('connect').onclick = () => run('Connect', async () => {
   conn.key = $('key').value.trim();
   if (!conn.key) throw new Error('Enter your API key.');
   S.secrets.unshift([conn.key, '<key>']);
+  await identify(conn);
   await finishConnect(conn);
 });
 
@@ -777,14 +784,20 @@ const QUICK_POLL_MS = 3000, QUICK_WAIT_MS = 10 * 60 * 1000;
 $('quick').onclick = () => run('Quick Connect', async () => {
   disconnect();
   const conn = newConnection();
-  if (!/\/jellyfin\/[^/]+$/i.test(new URL(conn.base).pathname))
-    throw new Error('Quick Connect is for AIOMetadata. Paste its Jellyfin server address, like https://your-host/jellyfin/your-id');
   const device = Math.random().toString(36).slice(2, 12);
   conn.client = `MediaBrowser Client="List to AIOStreams", Device="Browser", DeviceId="${device}", Version="${VERSION}"`;
+  try { await identify(conn); }
+  catch (e) {
+    if (e.status !== 401 && e.status !== 404) throw e;
+    throw new Error('No Jellyfin API answered there. Check the address and that the API is turned on. For AIOMetadata the address ends in /jellyfin/ and your ID.');
+  }
   status('Asking the server for a code...');
   const request = await call('POST', '/QuickConnect/Initiate', {anonymous: true, conn});
   if (!request || !request.Code || !request.Secret) throw new Error('The server did not give a Quick Connect code.');
   S.secrets.unshift([request.Secret, '<secret>']);
+  $('quickHow').textContent = conn.meta
+    ? "In AIOMetadata's configuration page, open Jellyfin, pick who it's for under Quick Connect, and enter this code:"
+    : "In AIOStreams' configuration page, open Save & Install, then Jellyfin apps. Enter this code under Quick Connect and pick the profile:";
   $('quickCode').textContent = request.Code;
   $('quickBox').hidden = false;
   try {
@@ -912,7 +925,7 @@ async function resolveAll() {
     progress('Checking movies', Math.min(i + CHUNK, movies.length), movies.length);
     const ids = movies.slice(i, i + CHUNK).map(r => itemId('movie', r.tt));
     const r = await call('GET', '/Items', {query: {Ids: ids.join(','), Fields: 'ProviderIds'}});
-    for (const item of r.Items) if (!S.conn.quick || item.Type === 'Movie') known.add(item.Id);
+    for (const item of r.Items) if (!S.conn.meta || item.Type === 'Movie') known.add(item.Id);
   }
   const seen = new Set();
   for (const row of rows) {
@@ -921,7 +934,7 @@ async function resolveAll() {
       const id = itemId('movie', row.tt);
       ids = [id];
       if (!known.has(id)) {
-        if (S.conn.quick) { ids = []; row.problems.push("No metadata on your server, so it can't be added"); }
+        if (S.conn.meta) { ids = []; row.problems.push("No metadata on your server, so it can't be added"); }
         else row.problems.push("No metadata on your server. It will be added but may not show");
       }
     } else {

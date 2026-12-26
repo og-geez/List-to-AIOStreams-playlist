@@ -1,8 +1,9 @@
 """Stand-in for the parts of the AIOStreams Jellyfin API the page uses. All data is made up.
 
 Flags: --nocors (send no CORS headers), --throttle (answer one request with 429),
---slow (delay adding items, so Stop can be tested), --aiometadata (Quick Connect
-sign-in, IDs written back with dashes, and unknown movies left out of playlists).
+--slow (delay adding items, so Stop can be tested), --quick (Quick Connect sign-in),
+--aiometadata (Quick Connect, IDs written back with dashes, unknown movies left out
+of playlists, and an address that must include the user's ID).
 """
 import json, re, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -11,6 +12,7 @@ from urllib.parse import parse_qs, urlparse
 KEY = 'test-jellyfin-key'
 PLAYLISTS, HITS, COUNT = {}, [], {'playlist': 0, 'request': 0}
 META = '--aiometadata' in sys.argv
+SIGN_IN = META or '--quick' in sys.argv
 QUICK = {'polls': 0}
 
 
@@ -98,19 +100,22 @@ class Handler(BaseHTTPRequestHandler):
         query = {k.lower(): v[0] for k, v in parse_qs(url.query).items()}
         path = url.path.replace('/jellyfin', '', 1)
         if META:
+            if not path.startswith('/test-user/'):
+                return self.send(404, {'Message': 'unknown'})
             path = path.replace('/test-user', '', 1)
         length = int(self.headers.get('Content-Length') or 0)
         body = json.loads(self.rfile.read(length)) if length else {}
 
         if path == '/System/Info/Public':
-            return self.send(200, {'ProductName': 'Stand-in', 'Version': '0'})
-        if META and path == '/QuickConnect/Initiate':
+            return self.send(200, {'ServerName': 'AIOMetadata' if META else 'AIOStreams',
+                                   'ProductName': 'Stand-in', 'Version': '0'})
+        if SIGN_IN and path == '/QuickConnect/Initiate':
             QUICK['polls'] = 0
             return self.send(200, {'Code': '123456', 'Secret': 'test-secret', 'Authenticated': False})
-        if META and path == '/QuickConnect/Connect':
+        if SIGN_IN and path == '/QuickConnect/Connect':
             QUICK['polls'] += 1          # approved on the second look
             return self.send(200, {'Authenticated': QUICK['polls'] > 1})
-        if META and path == '/Users/AuthenticateWithQuickConnect':
+        if SIGN_IN and path == '/Users/AuthenticateWithQuickConnect':
             return self.send(200, {'AccessToken': KEY, 'User': {'Id': 'a' * 32, 'Name': 'Owner'}})
         if self.headers.get('Authorization') != 'MediaBrowser Token="%s"' % KEY:
             return self.send(401, {'Message': 'no'})

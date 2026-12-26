@@ -8,8 +8,8 @@ and to MDBList.
 
 **Status: early.** MDBList and IMDb imports have both worked on a real AIOStreams
 server. That is one setup so far, so please report problems. AIOMetadata support
-is new: it has been tested against AIOMetadata 4.3.2's server code with made-up
-metadata, not yet on a real server.
+and Quick Connect are new: they have been tested against AIOMetadata 4.3.2's and
+AIOStreams 2.39.3's server code with made-up metadata, not yet on a real server.
 
 **Use it here:** https://og-geez.github.io/List-to-AIOStreams-playlist/
 
@@ -25,12 +25,13 @@ metadata, not yet on a real server.
 3. Check the preview. You can search it, show only flagged rows, tick or untick
    what is shown, and edit which seasons and episodes a show adds.
 4. Connect to your server:
-   - **AIOStreams:** enter the server address and Jellyfin API key, then
-     **Connect**.
-   - **AIOMetadata:** turn on its Jellyfin API, paste the Jellyfin server address
-     (it ends in `/jellyfin/` and your ID), then **Sign in with Quick Connect**
-     and enter the code in AIOMetadata's **Jellyfin** settings. No key or
-     password goes into this page.
+   - **With a key (AIOStreams):** enter the server address and Jellyfin API
+     key, then **Connect**.
+   - **With Quick Connect (AIOStreams or AIOMetadata):** enter the server
+     address, then **Sign in with Quick Connect** and approve the code. No key or
+     password goes into this page. In AIOStreams it is under **Save & Install**,
+     **Jellyfin apps**. In AIOMetadata it is under **Jellyfin**, and the server
+     address ends in `/jellyfin/` and your ID.
 5. **Check against server** (reads only), then **Create or update playlist**.
 
 If your server is on plain `http://` (not localhost), use the downloaded file,
@@ -77,6 +78,8 @@ where you can correct the selection.
 - Single TV episodes in an **IMDb** list are not supported (MDBList ones are).
 - It relies on the item ID format of AIOStreams and AIOMetadata, which is
   internal and could change.
+- AIOStreams can't end a Quick Connect sign-in early. This page keeps it only
+  until you close or reload it.
 - On AIOMetadata, a movie your server has no details for is left out and
   reported. Its season and episode numbers depend on its metadata settings, so
   check the preview.
